@@ -32,6 +32,7 @@ import {
   garmentTypeSchema,
   notificationTemplateSchema,
   serviceRateSchema,
+  branchRateSchema,
   serviceSchema,
   settingSchema,
 } from "@/lib/validations/settings";
@@ -226,6 +227,43 @@ export async function saveServiceRateAction(payload: unknown): Promise<ActionRes
       action: "SERVICE_RATE_SAVED",
       entity: "ServiceRate",
       summary: `Rate set to ${formatCurrency(input.price)}`,
+    });
+
+    revalidatePath("/settings/catalogue");
+    return null;
+  });
+}
+
+export async function saveBranchRateAction(payload: unknown): Promise<ActionResult<null>> {
+  return runAction(async () => {
+    const user = await authorize(PERMISSIONS.CATALOGUE_MANAGE);
+    const { serviceRateId, branchId, price, isAvailable } = branchRateSchema.parse(payload);
+    const firmId = requireFirmId(user);
+    assertBranchAccess(user, branchId);
+
+    const [rate, branch] = await Promise.all([
+      prisma.serviceRate.findUnique({
+        where: { id: serviceRateId },
+        select: { service: { select: { firmId: true } } },
+      }),
+      prisma.branch.findUnique({ where: { id: branchId }, select: { firmId: true, code: true } }),
+    ]);
+    if (rate?.service.firmId !== firmId || branch?.firmId !== firmId) {
+      throw new BusinessRuleError("That rate or branch does not belong to your organization");
+    }
+
+    await prisma.branchServiceRate.upsert({
+      where: { branchId_serviceRateId: { branchId, serviceRateId } },
+      create: { branchId, serviceRateId, price, isAvailable },
+      update: { price, isAvailable },
+    });
+
+    await recordAudit({
+      userId: user.id,
+      branchId,
+      action: "BRANCH_RATE_SAVED",
+      entity: "BranchServiceRate",
+      summary: `${branch.code}: ${price === null ? "firm rate" : formatCurrency(price)}, ${isAvailable ? "offered" : "not offered"}`,
     });
 
     revalidatePath("/settings/catalogue");

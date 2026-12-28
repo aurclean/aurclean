@@ -88,6 +88,14 @@ export const serviceRateSchema = z.object({
   price: moneySchema,
 });
 
+export const branchRateSchema = z.object({
+  serviceRateId: cuidSchema,
+  branchId: cuidSchema,
+  /** Null follows the firm-wide rate. */
+  price: moneySchema.nullable(),
+  isAvailable: z.boolean(),
+});
+
 export const notificationTemplateSchema = z.object({
   id: z.string().optional(),
   code: z

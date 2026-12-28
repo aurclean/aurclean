@@ -65,6 +65,7 @@ export async function createOrder(
         quantity: item.quantity,
         weightKg: item.weightKg,
         b2bAccountId: input.b2bAccountId ?? null,
+        branchId: input.branchId,
       });
 
       const useOverride =

@@ -1,6 +1,7 @@
 import "server-only";
 import { prisma } from "@/lib/prisma";
 import { num, round2 } from "@/lib/money";
+import { BusinessRuleError } from "@/lib/action-result";
 import type { PricingMode } from "@/generated/prisma/enums";
 
 export interface PriceRequest {
@@ -9,20 +10,23 @@ export interface PriceRequest {
   quantity: number;
   weightKg: number;
   b2bAccountId?: string | null;
+  branchId?: string | null;
 }
 
 export interface ResolvedPrice {
   pricingMode: PricingMode;
   unitPrice: number;
   lineTotal: number;
-  source: "B2B_RATE_CARD" | "SERVICE_RATE" | "SERVICE_BASE";
+  source: "B2B_RATE_CARD" | "BRANCH_RATE" | "SERVICE_RATE" | "SERVICE_BASE";
 }
 
 /**
  * Price resolution order:
  *   1. an active B2B rate card on the customer's contract
- *   2. the service × garment-type rate
- *   3. the service's base price
+ *   2. the branch's own price for that service × garment type
+ *   3. the service × garment-type rate
+ *   4. the service's base price
+ * A rate the branch has switched off cannot be priced at all.
  * Weight-based services bill on kilograms, everything else on pieces.
  */
 export async function resolvePrice(input: PriceRequest): Promise<ResolvedPrice> {
@@ -35,6 +39,21 @@ export async function resolvePrice(input: PriceRequest): Promise<ResolvedPrice> 
 
   const quantityFor = (mode: PricingMode) =>
     mode === "PER_KG" ? input.weightKg : mode === "FLAT" ? 1 : input.quantity;
+
+  const serviceRate = await prisma.serviceRate.findUnique({
+    where: {
+      serviceId_garmentTypeId: {
+        serviceId: input.serviceId,
+        garmentTypeId: input.garmentTypeId,
+      },
+    },
+    include: { branchRates: { where: { branchId: input.branchId ?? "__none__" } } },
+  });
+  const branchRate = serviceRate?.branchRates[0];
+
+  if (branchRate && !branchRate.isAvailable) {
+    throw new BusinessRuleError("That service is not offered for this garment at this branch");
+  }
 
   if (input.b2bAccountId) {
     const now = new Date();
@@ -74,24 +93,15 @@ export async function resolvePrice(input: PriceRequest): Promise<ResolvedPrice> 
     }
   }
 
-  const serviceRate = await prisma.serviceRate.findUnique({
-    where: {
-      serviceId_garmentTypeId: {
-        serviceId: input.serviceId,
-        garmentTypeId: input.garmentTypeId,
-      },
-    },
-  });
-
   const mode = service.pricingMode;
 
   if (serviceRate) {
-    const unitPrice = num(serviceRate.price);
+    const unitPrice = num(branchRate?.price ?? serviceRate.price);
     return {
       pricingMode: mode,
       unitPrice,
       lineTotal: round2(unitPrice * quantityFor(mode)),
-      source: "SERVICE_RATE",
+      source: branchRate?.price != null ? "BRANCH_RATE" : "SERVICE_RATE",
     };
   }
 

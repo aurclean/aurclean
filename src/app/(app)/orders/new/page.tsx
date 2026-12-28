@@ -22,7 +22,7 @@ export default async function NewOrderPage({
   const firmId = requireFirmId(user);
   const { customer: customerId } = await searchParams;
 
-  const [services, garmentTypes, branches, b2bAccounts, gstSetting] = await Promise.all([
+  const [services, garmentTypes, branches, b2bAccounts, gstSetting, rates] = await Promise.all([
     prisma.service.findMany({
       where: { firmId, isActive: true },
       orderBy: { name: "asc" },
@@ -54,6 +54,14 @@ export default async function NewOrderPage({
       select: { id: true, businessName: true, code: true },
     }),
     prisma.setting.findUnique({ where: { firmId_key: { firmId, key: "gst_rate" } } }),
+    prisma.serviceRate.findMany({
+      where: { service: { firmId }, price: { gt: 0 } },
+      select: {
+        serviceId: true,
+        garmentTypeId: true,
+        branchRates: { where: { isAvailable: false }, select: { branchId: true } },
+      },
+    }),
   ]);
 
   // Arriving from a customer profile pre-fills the booking with their details.
@@ -123,6 +131,10 @@ export default async function NewOrderPage({
           basePrice: num(service.basePrice),
         }))}
         garmentTypes={garmentTypes}
+        rates={rates.map(({ branchRates, ...rate }) => ({
+          ...rate,
+          offIn: branchRates.map((entry) => entry.branchId),
+        }))}
         branches={branches}
         b2bAccounts={b2bAccounts}
         defaultBranchId={initialCustomer?.branchId ?? user.branchId ?? branches[0]?.id ?? null}

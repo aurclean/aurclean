@@ -35,6 +35,7 @@ import {
   saveGarmentTypeAction,
   saveServiceAction,
   saveServiceRateAction,
+  saveBranchRateAction,
   saveSettingsAction,
   saveTemplateAction,
 } from "@/app/(app)/settings/actions";
@@ -1024,6 +1025,73 @@ export function ExpenseDecisionControls({ expenseId }: { expenseId: string }) {
       >
         Reject
       </Button>
+    </div>
+  );
+}
+
+/** One branch's price and on/off switch for a rate. A blank price follows the firm rate. */
+export function BranchRateInput({
+  serviceRateId,
+  branchId,
+  branchName,
+  price,
+  isAvailable,
+  basePrice,
+}: {
+  serviceRateId: string;
+  branchId: string;
+  branchName: string;
+  price: number | null;
+  isAvailable: boolean;
+  basePrice: number;
+}) {
+  const router = useRouter();
+  const [value, setValue] = useState(price === null ? "" : String(price));
+  const [offered, setOffered] = useState(isAvailable);
+  const [isPending, startTransition] = useTransition();
+
+  const save = (nextValue: string, nextOffered: boolean) =>
+    startTransition(async () => {
+      const result = await saveBranchRateAction({
+        serviceRateId,
+        branchId,
+        price: nextValue === "" ? null : Number(nextValue),
+        isAvailable: nextOffered,
+      });
+      if (result.ok) {
+        toast.success(`${branchName} updated`);
+        router.refresh();
+      } else {
+        setOffered(isAvailable);
+        toast.error(result.error);
+      }
+    });
+
+  return (
+    <div className="flex items-center justify-end gap-2">
+      <Checkbox
+        checked={offered}
+        disabled={isPending}
+        aria-label={`Offered at ${branchName}`}
+        onCheckedChange={(checked) => {
+          setOffered(checked === true);
+          save(value, checked === true);
+        }}
+      />
+      <Input
+        type="number"
+        min={0}
+        step="0.01"
+        value={value}
+        placeholder={String(basePrice)}
+        disabled={isPending}
+        className="h-8 w-24 text-right text-xs"
+        aria-label={`Price at ${branchName}`}
+        onChange={(event) => setValue(event.target.value)}
+        onBlur={() => {
+          if (value !== (price === null ? "" : String(price))) save(value, offered);
+        }}
+      />
     </div>
   );
 }

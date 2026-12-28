@@ -35,6 +35,13 @@ export interface ServiceOption {
   turnaroundHours: number;
 }
 
+/** One priced service × garment pairing and the branches that have it switched off. */
+export interface RateOption {
+  serviceId: string;
+  garmentTypeId: string;
+  offIn: string[];
+}
+
 export interface GarmentTypeOption {
   id: string;
   name: string;
@@ -69,6 +76,7 @@ interface OrderFormProps {
   initialCustomer: PickedCustomer | null;
   services: ServiceOption[];
   garmentTypes: GarmentTypeOption[];
+  rates: RateOption[];
   branches: BranchOption[];
   b2bAccounts: B2BOption[];
   defaultBranchId: string | null;
@@ -98,6 +106,7 @@ export function OrderForm({
   initialCustomer,
   services,
   garmentTypes,
+  rates,
   branches,
   b2bAccounts,
   defaultBranchId,
@@ -139,7 +148,28 @@ export function OrderForm({
   );
   const [pickupScheduledAt, setPickupScheduledAt] = useState("");
 
-  const [items, setItems] = useState<LineItem[]>(() => [newLine(services, garmentTypes)]);
+  /**
+   * Garments bookable for a service at the chosen branch. A service without a
+   * base price only lists the garments it has a rate for, so nothing books at ₹0.
+   */
+  const garmentsFor = (serviceId: string, atBranch = branchId) => {
+    const own = rates.filter((rate) => rate.serviceId === serviceId);
+    const off = new Set(own.filter((r) => r.offIn.includes(atBranch)).map((r) => r.garmentTypeId));
+    const priced = new Set(own.map((r) => r.garmentTypeId));
+    const hasBase = (services.find((s) => s.id === serviceId)?.basePrice ?? 0) > 0;
+    return garmentTypes.filter((g) => !off.has(g.id) && (hasBase || priced.has(g.id)));
+  };
+  const freshLine = (): LineItem => {
+    const line = newLine(services, garmentTypes);
+    return { ...line, garmentTypeId: garmentsFor(line.serviceId)[0]?.id ?? "" };
+  };
+  /** Keeps a line's garment if the service and branch still offer it. */
+  const fitGarment = (serviceId: string, garmentTypeId: string, atBranch = branchId) => {
+    const allowed = garmentsFor(serviceId, atBranch);
+    return allowed.some((g) => g.id === garmentTypeId) ? garmentTypeId : (allowed[0]?.id ?? "");
+  };
+
+  const [items, setItems] = useState<LineItem[]>(() => [freshLine()]);
   const [discountType, setDiscountType] = useState<"AMOUNT" | "PERCENT">("AMOUNT");
   const [discountValue, setDiscountValue] = useState(0);
   const [discountReason, setDiscountReason] = useState("");
@@ -174,6 +204,7 @@ export function OrderForm({
       weightKg: item.weightKg,
     })),
     b2bAccountId,
+    branchId,
     discountType,
     discountValue,
     gstRate,
@@ -183,6 +214,7 @@ export function OrderForm({
     const payload = JSON.parse(quoteKey) as {
       items: { serviceId: string; garmentTypeId: string; quantity: number; weightKg: number }[];
       b2bAccountId: string;
+      branchId: string;
       discountType: "AMOUNT" | "PERCENT";
       discountValue: number;
       gstRate: number;
@@ -204,6 +236,7 @@ export function OrderForm({
     void quoteOrderAction({
       items: valid,
       b2bAccountId: payload.b2bAccountId === "none" ? null : payload.b2bAccountId,
+      branchId: payload.branchId,
       discountAmount: payload.discountType === "AMOUNT" ? payload.discountValue : 0,
       discountType: payload.discountType,
       discountValue: payload.discountValue,
@@ -259,7 +292,7 @@ export function OrderForm({
     setCity("");
     setPincode("");
     setLandmark("");
-    setItems([newLine(services, garmentTypes)]);
+    setItems([freshLine()]);
     setDiscountType("AMOUNT");
     setDiscountValue(0);
     setDiscountReason("");
@@ -458,7 +491,18 @@ export function OrderForm({
 
             {branches.length > 1 ? (
               <FormField label="Branch" required>
-                <Select value={branchId} onValueChange={setBranchId}>
+                <Select
+                  value={branchId}
+                  onValueChange={(value) => {
+                    setBranchId(value);
+                    setItems((current) =>
+                      current.map((item) => ({
+                        ...item,
+                        garmentTypeId: fitGarment(item.serviceId, item.garmentTypeId, value),
+                      })),
+                    );
+                  }}
+                >
                   <SelectTrigger><SelectValue placeholder="Select branch" /></SelectTrigger>
                   <SelectContent>
                     {branches.map((branch) => (
@@ -525,7 +569,7 @@ export function OrderForm({
               type="button"
               variant="outline"
               size="sm"
-              onClick={() => setItems((current) => [...current, newLine(services, garmentTypes)])}
+              onClick={() => setItems((current) => [...current, freshLine()])}
             >
               <Plus /> Add line
             </Button>
@@ -550,6 +594,7 @@ export function OrderForm({
                         onValueChange={(value) =>
                           updateItem(item.key, {
                             serviceId: value,
+                            garmentTypeId: fitGarment(value, item.garmentTypeId),
                             pricingMode:
                               serviceById.get(value)?.pricingMode ?? "PER_PIECE",
                           })
@@ -575,7 +620,7 @@ export function OrderForm({
                       >
                         <SelectTrigger><SelectValue placeholder="Garment" /></SelectTrigger>
                         <SelectContent>
-                          {garmentTypes.map((option) => (
+                          {garmentsFor(item.serviceId).map((option) => (
                             <SelectItem key={option.id} value={option.id}>
                               {option.name}
                             </SelectItem>

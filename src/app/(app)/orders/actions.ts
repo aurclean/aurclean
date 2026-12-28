@@ -494,6 +494,7 @@ export async function rewashOrderAction(
 export async function quoteOrderAction(payload: {
   items: { serviceId: string; garmentTypeId: string; quantity: number; weightKg: number }[];
   b2bAccountId?: string | null;
+  branchId?: string | null;
   discountAmount: number;
   discountType?: "AMOUNT" | "PERCENT";
   discountValue?: number;
@@ -518,6 +519,7 @@ export async function quoteOrderAction(payload: {
           quantity: item.quantity,
           weightKg: item.weightKg,
           b2bAccountId: payload.b2bAccountId ?? null,
+          branchId: payload.branchId ?? null,
         });
         return {
           unitPrice: resolved.unitPrice,

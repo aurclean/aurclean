@@ -2,7 +2,9 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { ArrowLeft, Clock3, IndianRupee, Layers, Shirt } from "lucide-react";
 
+import { CatalogueFilter, pageByName } from "@/components/shared/catalogue-filter";
 import { DataTable, type Column } from "@/components/shared/data-table";
+import { BranchRateInput } from "@/app/(app)/settings/settings-dialogs";
 import { EmptyState } from "@/components/shared/empty-state";
 import { PageHeader } from "@/components/shared/page-header";
 import { StatCard } from "@/components/shared/stat-card";
@@ -13,7 +15,7 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { prisma } from "@/lib/prisma";
 import { formatCurrency, num } from "@/lib/money";
 import { formatDate } from "@/lib/dates";
-import { PERMISSIONS } from "@/lib/rbac";
+import { isGlobalRole, PERMISSIONS } from "@/lib/rbac";
 import { hasPermission, requireFirmId, requirePermission } from "@/lib/session";
 import { STAGE_LABELS } from "@/lib/workflow";
 import { humanize } from "@/lib/utils";
@@ -24,13 +26,17 @@ interface RateRow {
   id: string;
   garmentType: string;
   price: number;
+  branchRates: Map<string, { price: number | null; isAvailable: boolean }>;
 }
 
 export default async function ServiceDetailPage({
   params,
+  searchParams,
 }: {
   params: Promise<{ id: string }>;
+  searchParams: Promise<{ q?: string; page?: string }>;
 }) {
+  const { q, page } = await searchParams;
   const { id } = await params;
   const user = await requirePermission(PERMISSIONS.CATALOGUE_MANAGE);
 
@@ -39,7 +45,10 @@ export default async function ServiceDetailPage({
       where: { firmId: requireFirmId(user), OR: [{ id }, { code: id }] },
       include: {
         rates: {
-          include: { garmentType: { select: { name: true } } },
+          include: {
+            garmentType: { select: { name: true } },
+            branchRates: { select: { branchId: true, price: true, isAvailable: true } },
+          },
           orderBy: { garmentType: { name: "asc" } },
         },
         _count: { select: { orderItems: true, garments: true, rateCards: true } },
@@ -70,6 +79,17 @@ export default async function ServiceDetailPage({
 
   if (!service) notFound();
 
+  const branches = await prisma.branch.findMany({
+    where: {
+      firmId: service.firmId,
+      isActive: true,
+      type: "BRANCH",
+      ...(isGlobalRole(user.role) ? {} : { id: user.branchId ?? "__none__" }),
+    },
+    orderBy: { name: "asc" },
+    select: { id: true, name: true },
+  });
+
   const revenue = await prisma.orderItem.aggregate({
     where: { serviceId: id, order: { status: { notIn: ["CANCELLED"] } } },
     _sum: { lineTotal: true },
@@ -79,7 +99,14 @@ export default async function ServiceDetailPage({
     id: rate.id,
     garmentType: rate.garmentType.name,
     price: num(rate.price),
+    branchRates: new Map(
+      rate.branchRates.map((entry) => [
+        entry.branchId,
+        { price: entry.price === null ? null : num(entry.price), isAvailable: entry.isAvailable },
+      ]),
+    ),
   }));
+  const paged = pageByName(rateRows, (row) => row.garmentType, q, page);
 
   const rateColumns: Column<RateRow>[] = [
     { key: "type", header: "Garment type", cell: (row) => row.garmentType },
@@ -90,6 +117,23 @@ export default async function ServiceDetailPage({
       headerClassName: "text-right",
       cell: (row) => <span className="numeric">{formatCurrency(row.price)}</span>,
     },
+    ...branches.map((branch) => ({
+      key: branch.id,
+      header: branch.name,
+      className: "text-right",
+      headerClassName: "text-right",
+      cell: (row: RateRow) => (
+        <BranchRateInput
+          key={`${row.id}:${branch.id}`}
+          serviceRateId={row.id}
+          branchId={branch.id}
+          branchName={branch.name}
+          price={row.branchRates.get(branch.id)?.price ?? null}
+          isAvailable={row.branchRates.get(branch.id)?.isAvailable ?? true}
+          basePrice={row.price}
+        />
+      ),
+    })),
   ];
 
   return (
@@ -143,18 +187,21 @@ export default async function ServiceDetailPage({
         />
       </div>
 
-      <div className="grid grid-cols-1 gap-5 lg:grid-cols-2">
+      <div className="grid grid-cols-1 gap-5">
         <Card>
           <CardHeader className="pb-3">
             <CardTitle className="text-base">Rate card</CardTitle>
             <p className="text-sm text-muted-foreground">
-              A garment-specific rate beats the base price at order entry.
+              A garment-specific rate beats the base price at order entry. Untick a
+              branch to take a garment off its menu, or type a price to override the
+              rate there.
             </p>
           </CardHeader>
-          <CardContent className="p-0">
+          <CardContent className="overflow-x-auto p-0">
+            <CatalogueFilter q={q} current={paged.current} pages={paged.pages} total={paged.total} />
             <DataTable
               columns={rateColumns}
-              rows={rateRows}
+              rows={paged.rows}
               getRowKey={(row) => row.id}
               className="rounded-none border-0"
               empty={

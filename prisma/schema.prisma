@@ -538,6 +538,7 @@ model Branch {
   bankTransactions      BankTransaction[]
   cashTransactions      CashTransaction[]
   reconciliations       Reconciliation[]
+  serviceRates          BranchServiceRate[]
 
   @@index([parentId])
   @@index([isActive])
@@ -931,13 +932,38 @@ model ServiceRate {
   garmentTypeId String
   garmentType   GarmentType @relation(fields: [garmentTypeId], references: [id], onDelete: Cascade)
   price         Decimal     @db.Decimal(12, 2)
+  /// Item code (SKU) from the imported item master.
+  itemCode      String?
+  /// Online store price. Recorded only; no booking channel charges it yet.
+  onlinePrice   Decimal?    @db.Decimal(12, 2)
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
+  branchRates BranchServiceRate[]
+
   @@unique([serviceId, garmentTypeId])
   @@index([serviceId])
   @@map("service_rates")
+}
+
+/// Per-branch menu entry for a rate. No row, or a null price, means the branch
+/// offers it at the firm-wide rate.
+model BranchServiceRate {
+  id            String      @id @default(cuid())
+  branchId      String
+  branch        Branch      @relation(fields: [branchId], references: [id], onDelete: Cascade)
+  serviceRateId String
+  serviceRate   ServiceRate @relation(fields: [serviceRateId], references: [id], onDelete: Cascade)
+  price         Decimal?    @db.Decimal(12, 2)
+  isAvailable   Boolean     @default(true)
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@unique([branchId, serviceRateId])
+  @@index([serviceRateId])
+  @@map("branch_service_rates")
 }
 
 // ============================================================================

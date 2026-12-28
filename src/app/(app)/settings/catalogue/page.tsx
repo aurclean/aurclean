@@ -18,6 +18,7 @@ import {
   RateInput,
   ServiceDialog,
 } from "@/app/(app)/settings/settings-dialogs";
+import { CatalogueFilter, pageByName } from "@/components/shared/catalogue-filter";
 import { prisma } from "@/lib/prisma";
 import { formatCurrency, num } from "@/lib/money";
 import { PERMISSIONS } from "@/lib/rbac";
@@ -28,7 +29,12 @@ import type { ProcessingStage } from "@/generated/prisma/enums";
 
 export const metadata = { title: "Catalogue" };
 
-export default async function CataloguePage() {
+export default async function CataloguePage({
+  searchParams,
+}: {
+  searchParams: Promise<{ tab?: string; q?: string; page?: string }>;
+}) {
+  const { tab, q, page } = await searchParams;
   const user = await requirePermission(PERMISSIONS.CATALOGUE_MANAGE);
   const firmId = requireFirmId(user);
 
@@ -71,6 +77,8 @@ export default async function CataloguePage() {
   const activeServices = services.filter((service) => service.isActive);
   const activeTypes = garmentTypes.filter((type) => type.isActive);
 
+  const matrix = pageByName(activeTypes, (type) => type.name, q, page);
+
   return (
     <div className="space-y-5">
       <PageHeader
@@ -94,7 +102,7 @@ export default async function CataloguePage() {
         }
       />
 
-      <Tabs defaultValue="services">
+      <Tabs defaultValue={tab === "rates" ? "rates" : "services"}>
         <TabsList>
           <TabsTrigger value="services">
             Services ({services.length})
@@ -330,6 +338,13 @@ export default async function CataloguePage() {
                 </p>
               </CardHeader>
               <CardContent className="overflow-x-auto scrollbar-thin p-0">
+                <CatalogueFilter
+                  q={q}
+                  current={matrix.current}
+                  pages={matrix.pages}
+                  total={matrix.total}
+                  params={{ tab: "rates" }}
+                />
                 <table className="w-full min-w-[420px] text-sm">
                   <thead>
                     <tr className="border-b border-border text-xs uppercase tracking-wide text-muted-foreground">
@@ -344,7 +359,7 @@ export default async function CataloguePage() {
                     </tr>
                   </thead>
                   <tbody>
-                    {activeTypes.map((type) => (
+                    {matrix.rows.map((type) => (
                       <tr
                         key={type.id}
                         className="border-b border-border last:border-0"
