@@ -35,6 +35,7 @@ import {
   saveScheduleAction,
 } from "@/app/(app)/b2b/actions";
 import type { FieldErrors } from "@/lib/action-result";
+import { businessMonthRange, todayInput, toInputDate } from "@/lib/dates";
 
 const ACCOUNT_TYPES = [
   ["HOTEL", "Hotel"],
@@ -182,7 +183,7 @@ export function NewAccountDialog({
             <FormField label="Home branch">
               <Select value={form.branchId} onValueChange={(branchId) => set({ branchId })}>
                 <SelectTrigger><SelectValue /></SelectTrigger>
-                <SelectContent>
+                <SelectContent searchable>
                   <SelectItem value="none">No fixed branch</SelectItem>
                   {branches.map((branch) => (
                     <SelectItem key={branch.value} value={branch.value}>
@@ -242,7 +243,7 @@ export function NewContractDialog({ accountId }: { accountId: string }) {
   const [isPending, startTransition] = useTransition();
   const [error, setError] = useState<string | null>(null);
   const [form, setForm] = useState({
-    startDate: new Date().toISOString().slice(0, 10),
+    startDate: todayInput(),
     endDate: "",
     billingCycle: "MONTHLY",
     minimumMonthlyValue: 0,
@@ -368,7 +369,7 @@ export function RateCardDialog({
     garmentTypeId: "all",
     pricingMode: "PER_PIECE",
     rate: 0,
-    effectiveFrom: new Date().toISOString().slice(0, 10),
+    effectiveFrom: todayInput(),
     effectiveTo: "",
   });
 
@@ -396,7 +397,7 @@ export function RateCardDialog({
           <FormField label="Service" required>
             <Select value={form.serviceId} onValueChange={(serviceId) => set({ serviceId })}>
               <SelectTrigger><SelectValue /></SelectTrigger>
-              <SelectContent>
+              <SelectContent searchable>
                 {services.map((service) => (
                   <SelectItem key={service.id} value={service.id}>
                     {service.name}
@@ -412,7 +413,7 @@ export function RateCardDialog({
               onValueChange={(garmentTypeId) => set({ garmentTypeId })}
             >
               <SelectTrigger><SelectValue /></SelectTrigger>
-              <SelectContent>
+              <SelectContent searchable>
                 <SelectItem value="all">All garments</SelectItem>
                 {garmentTypes.map((type) => (
                   <SelectItem key={type.id} value={type.id}>
@@ -649,12 +650,11 @@ export function GenerateStatementDialog({ accountId }: { accountId: string }) {
   const [isPending, startTransition] = useTransition();
   const [error, setError] = useState<string | null>(null);
 
-  const now = new Date();
   const [periodStart, setPeriodStart] = useState(
-    new Date(now.getFullYear(), now.getMonth(), 1).toISOString().slice(0, 10),
+    toInputDate(businessMonthRange().from),
   );
   const [periodEnd, setPeriodEnd] = useState(
-    new Date(now.getFullYear(), now.getMonth() + 1, 0).toISOString().slice(0, 10),
+    toInputDate(businessMonthRange().to),
   );
 
   return (

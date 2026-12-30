@@ -16,7 +16,7 @@ import {
 } from "@/app/(app)/staff/staff-dialogs";
 import { setStaffStatusAction } from "@/app/(app)/staff/actions";
 import { prisma } from "@/lib/prisma";
-import { formatDate, toInputDate, todayRange } from "@/lib/dates";
+import { formatDate, toInputDate, todayRange, calendarDate } from "@/lib/dates";
 import { Button } from "@/components/ui/button";
 import { PERMISSIONS, ROLE_LABELS, STAFF_ROLES, isGlobalRole } from "@/lib/rbac";
 import { hasPermission, requireFirmId, requirePermission } from "@/lib/session";
@@ -95,7 +95,7 @@ export default async function StaffPage({
           branch: { select: { name: true } },
           staffProfile: { select: { department: true, designation: true } },
           attendances: {
-            where: { date: { gte: today.from, lte: today.to } },
+            where: { date: calendarDate(today.from)! },
             select: { status: true },
             take: 1,
           },
@@ -118,7 +118,7 @@ export default async function StaffPage({
       prisma.attendance.count({
         where: {
           status: { in: ["PRESENT", "HALF_DAY"] },
-          date: { gte: today.from, lte: today.to },
+          date: calendarDate(today.from)!,
           user: { firmId },
           ...(branchId ? { branchId } : {}),
         },

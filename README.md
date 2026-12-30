@@ -224,18 +224,18 @@ Four tables are append-only by contract:
 | Module | Route | Highlights |
 |---|---|---|
 | Dashboard | `/dashboard` | Live operational counters, revenue and volume charts, station queue depth, branch performance. Filter by date, branch, service and status. |
-| Orders | `/orders` | Booking with a customer directory lookup, live server-side pricing, GST, advances, invoice generation, lifecycle transitions, cancel/refund/rewash. |
+| Orders | `/orders` | Booking with a customer directory lookup, live server-side pricing in any unit (pcs, kg, m, sq. ft., custom), advances, invoice generation, lifecycle transitions, cancel/refund/rewash. |
 | Categories | `/tracking` | Live piece count per category — trousers, shirts, t-shirts, jackets, dresses, sarees, bedsheets, other. Open one for every piece of that kind in the building with its order, customer, description, location, expected delivery, tag state and scan state. |
 | Mismatch Center | `/mismatch` | Expected vs scanned vs actual, per category. Missing, wrong garment, wrong order, duplicate scan, wrong rack and never-scanned, each with the garment, customer, order, expected location, last scan and who made it — and Scan again, Move garment, Correct order, Report missing and View order to act on it. |
 | Scan tag | `/scan` | The counter's scanner. Camera, QR, barcode or a USB/Bluetooth gun; resolves an order or garment tag to the order, with one-tap status changes, payment, tag reprint and a persistent scan history. Rescanning a tag reopens the order it already found. |
-| Print tags | `/tags`, `/orders/:id/tags` | Thermal tag studio at 58 mm, 80 mm or a custom 40–120 mm width. Order tag, per-garment tags or both; print, reprint, print all, and a print preview. Prints are counted and audited. A separate GST receipt prints at `/orders/:id/receipt`. |
+| Print tags | `/tags`, `/orders/:id/tags` | Thermal tag studio at 58 mm, 80 mm or a custom 40–120 mm width. Order tag, per-garment tags or both; print, reprint, print all, and a print preview. Prints are counted and audited. A separate receipt prints at `/orders/:id/receipt`. |
 | Customers | `/customers` | Directory searchable by name, phone, customer code or an order number they placed. Order history, lifetime spend, balance owed, repeat indicator, and one-click booking from the profile. |
 | Garments | `/garments` | Per-garment record, immutable ledger, stage timings, movement history, every scan of the tag, photos, printable tag. |
 | Garment lookup | `/garments/scan` | Camera or hardware-scanner lookup answering "where is this piece?" with its full history. |
 | Processing | `/processing` | One screen per station, scanner-first, large targets, bulk actions, QC failure routing. |
 | Rack & location | `/racks` | Branch → rack → slot map with capacity and occupancy; click any slot to see what is in it. |
 | Pickup & delivery | `/delivery`, `/driver` | Scheduling, driver assignment, dispatch, door-step collection, failed and rescheduled attempts, plus a mobile-first driver view. |
-| Billing | `/billing` | Invoices, payments, refunds, outstanding ledger, UPI QR, Razorpay, payment reminders, printable GST invoices. |
+| Billing | `/billing` | Invoices, payments, refunds, outstanding ledger, UPI QR, Razorpay, payment reminders, printable bills of supply. |
 | Inventory | `/inventory` | Branch-wise stock, movement ledger with running balances, transfers, adjustments, low-stock alerts. |
 | Purchases | `/purchases` | Suppliers, purchase orders, goods receipts that post to stock, supplier invoices, payments, returns. |
 | B2B | `/b2b` | Corporate accounts, contracts, rate cards applied automatically at order entry, credit limits, standing schedules, consolidated monthly statements. |
@@ -268,6 +268,22 @@ Branch scoping is enforced separately and independently: `assertBranchAccess` an
 request asks for.
 
 ---
+
+## Units, bills and time
+
+- **Units.** Each service is sold in one unit (Settings → Catalogue), including custom
+  ones. Every order line stores its own unit, quantity, rate and amount, so later price
+  changes never alter an existing order. `billedQuantity × unitPrice = lineTotal`, to the paisa.
+- **No GST on bills.** New orders add no tax. Orders booked earlier keep the totals they
+  were booked with; their bills read "Total (inclusive of all taxes)".
+- **Time.** Stored in UTC, shown and typed in `NEXT_PUBLIC_BUSINESS_TIME_ZONE` (default
+  `Asia/Kolkata`, one per deployment) whatever timezone the server or browser is in.
+- **Upgrading.** Due/pickup/delivery times typed before this version on a UTC server were
+  stored 5h30m late. Preview the repair with
+  `npm run db:fix-legacy-times -- --before YYYY-MM-DDTHH:MM`, then add `--apply`.
+
+Tests: `test:units`, `test:documents`, `test:whatsapp`; `test:orders` and
+`test:multifirm` also need the production server running at `BASE_URL`.
 
 ## Integrations
 

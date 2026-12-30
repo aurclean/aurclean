@@ -3,6 +3,7 @@ import "server-only";
 import { prisma } from "@/lib/prisma";
 import { num, round2 } from "@/lib/money";
 import type { ExpenseCategory, PaymentMethod, ExpenseStatus } from "@/generated/prisma/enums";
+import { businessMonthRange } from "@/lib/dates";
 
 export interface ExpenseFilters {
   firmId: string;
@@ -86,15 +87,13 @@ export async function getMonthlyExpenseSummary(firmId: string, branchId?: string
   currentMonthTotal: number;
   categoryTotals: Record<string, number>;
 }> {
-  const now = new Date();
-  const startOfMonth = new Date(now.getFullYear(), now.getMonth(), 1);
-  const endOfMonth = new Date(now.getFullYear(), now.getMonth() + 1, 0, 23, 59, 59);
+  const month = businessMonthRange();
 
   const expenses = await prisma.expense.findMany({
     where: {
       firmId,
       ...(branchId ? { branchId } : {}),
-      expenseDate: { gte: startOfMonth, lte: endOfMonth },
+      expenseDate: { gte: month.from, lte: month.to },
       status: { in: ["APPROVED", "PAID", "PENDING"] },
     },
     select: { amount: true, category: true },

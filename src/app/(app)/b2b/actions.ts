@@ -13,7 +13,7 @@ import {
   type ActionResult,
 } from "@/lib/action-result";
 import { formatCurrency, num, round2, splitGst } from "@/lib/money";
-import { formatDate } from "@/lib/dates";
+import { formatDate, endOfBusinessDay } from "@/lib/dates";
 import { nextContractNumber, nextInvoiceNumber, nextStatementNumber } from "@/lib/sequence";
 import {
   b2bAccountSchema,
@@ -319,8 +319,7 @@ export async function generateStatementAction(
     if (!account) throw new NotFoundError("Corporate account not found");
     assertFirmAccess(user, account.firmId);
 
-    const periodEnd = new Date(input.periodEnd);
-    periodEnd.setHours(23, 59, 59, 999);
+    const periodEnd = endOfBusinessDay(input.periodEnd);
 
     const orders = await prisma.order.findMany({
       where: {

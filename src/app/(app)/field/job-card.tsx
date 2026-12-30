@@ -19,7 +19,7 @@ export interface JobView {
   scheduledLabel: string;
   contactName: string;
   contactPhone: string;
-  addressLine: string;
+  addressLine: string | null;
   landmark: string | null;
   notes: string | null;
   failureReason: string | null;
@@ -75,7 +75,7 @@ export function JobCard({ job, readOnly = false }: { job: JobView; readOnly?: bo
         <p className="flex items-start gap-2 text-sm">
           <MapPin className="mt-0.5 size-4 shrink-0 text-muted-foreground" />
           <span>
-            {job.addressLine}
+            {job.addressLine ?? "Address not provided"}
             {job.landmark ? ` (${job.landmark})` : ""}
           </span>
         </p>

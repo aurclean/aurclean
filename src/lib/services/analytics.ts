@@ -1,7 +1,14 @@
 import "server-only";
 import { prisma } from "@/lib/prisma";
 import { num, round2 } from "@/lib/money";
-import { hoursBetween, todayRange, type DateRange } from "@/lib/dates";
+import {
+  addBusinessDays,
+  eachBusinessDay,
+  hoursBetween,
+  todayRange,
+  toInputDate,
+  type DateRange,
+} from "@/lib/dates";
 import { PROCESSING_ORDER_STATUSES } from "@/lib/workflow";
 import type { Prisma } from "@/generated/prisma/client";
 import { GARMENT_CATEGORIES, categoryLabel } from "@/lib/garment-categories";
@@ -164,7 +171,7 @@ export async function revenueSeries(
 ): Promise<TimeSeriesPoint[]> {
   const to = filters.range?.to ?? new Date();
   const from =
-    filters.range?.from ?? new Date(to.getTime() - (days - 1) * 24 * 60 * 60 * 1000);
+    filters.range?.from ?? addBusinessDays(to, -(days - 1));
 
   const orders = await prisma.order.findMany({
     where: {
@@ -181,15 +188,10 @@ export async function revenueSeries(
 
   const buckets = new Map<string, { orders: number; revenue: number }>();
 
-  const cursor = new Date(from);
-  cursor.setHours(0, 0, 0, 0);
-  while (cursor <= to) {
-    buckets.set(cursor.toISOString().slice(0, 10), { orders: 0, revenue: 0 });
-    cursor.setDate(cursor.getDate() + 1);
-  }
+  for (const day of eachBusinessDay({ from, to })) buckets.set(day, { orders: 0, revenue: 0 });
 
   for (const order of orders) {
-    const key = order.placedAt.toISOString().slice(0, 10);
+    const key = toInputDate(order.placedAt);
     const bucket = buckets.get(key);
     if (!bucket) continue;
     bucket.orders += 1;

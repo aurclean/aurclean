@@ -3,6 +3,8 @@
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
 
+import { dateSchema } from "@/lib/validations/common";
+
 import { prisma } from "@/lib/prisma";
 import { recordAudit } from "@/lib/audit";
 import { PERMISSIONS } from "@/lib/rbac";
@@ -28,7 +30,7 @@ const expenseSchema = z.object({
   paidTo: z.string().trim().optional(),
   paymentMethod: z.enum(["CASH", "UPI", "CARD", "ONLINE", "BANK_TRANSFER", "CREDIT", "OTHER"]).default("CASH"),
   reference: z.string().trim().optional(),
-  expenseDate: z.coerce.date(),
+  expenseDate: dateSchema,
 });
 
 export async function saveExpenseAction(payload: unknown): Promise<ActionResult<{ id: string }>> {

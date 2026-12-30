@@ -12,7 +12,7 @@ import { CategoryBarChart } from "@/components/charts/category-bar-chart";
 import { RevenueChart } from "@/components/charts/revenue-chart";
 import { prisma } from "@/lib/prisma";
 import { formatCurrency, num } from "@/lib/money";
-import { formatDate } from "@/lib/dates";
+import { formatDate, toInputDate } from "@/lib/dates";
 import {
   branchPerformance,
   deliveryMetrics,
@@ -111,8 +111,8 @@ export default async function ReportsPage({
   ]);
 
   const exportQuery = new URLSearchParams({
-    from: range.from.toISOString().slice(0, 10),
-    to: range.to.toISOString().slice(0, 10),
+    from: toInputDate(range.from),
+    to: toInputDate(range.to),
     ...(branchId ? { branch: branchId } : {}),
   });
 

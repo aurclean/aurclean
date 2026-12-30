@@ -7,11 +7,12 @@ import { revalidateMoney, revalidateOperational } from "@/lib/revalidate";
 
 import { prisma } from "@/lib/prisma";
 import { recordAudit } from "@/lib/audit";
-import { PERMISSIONS } from "@/lib/rbac";
+import { isGlobalRole, PERMISSIONS } from "@/lib/rbac";
 import { cuidSchema } from "@/lib/validations/common";
 import {
   assertBranchAccess,
   assertFirmAccess,
+  requireFirmId,
   authorize,
   hasPermission,
 } from "@/lib/session";
@@ -38,6 +39,45 @@ import {
   dispatchSchema,
 } from "@/lib/validations/delivery";
 
+/** Orders ready to be delivered, searched by number, customer or phone. */
+export async function searchReadyOrdersAction(query: string) {
+  return runAction(async () => {
+    const user = await authorize(PERMISSIONS.DELIVERY_MANAGE);
+    const firmId = requireFirmId(user);
+    const text = z.string().trim().max(80).parse(query);
+    const digits = text.replace(/\D/g, "");
+
+    const orders = await prisma.order.findMany({
+      where: {
+        firmId,
+        ...(isGlobalRole(user.role) ? {} : { branchId: user.branchId ?? "__none__" }),
+        status: "READY",
+        deliveries: { none: { status: { in: ["PENDING", "DRIVER_ASSIGNED", "OUT_FOR_DELIVERY"] } } },
+        ...(text
+          ? {
+              OR: [
+                { orderNumber: { contains: text, mode: "insensitive" as const } },
+                { customerName: { contains: text, mode: "insensitive" as const } },
+                ...(digits ? [{ customerPhone: { contains: digits } }] : []),
+              ],
+            }
+          : {}),
+      },
+      orderBy: { readyAt: "asc" },
+      take: 20,
+      select: {
+        id: true,
+        orderNumber: true,
+        customerName: true,
+        customerPhone: true,
+        addressLine: true,
+        outstandingAmount: true,
+      },
+    });
+    return orders.map((order) => ({ ...order, outstandingAmount: num(order.outstandingAmount) }));
+  });
+}
+
 export async function createDeliveryAction(
   payload: unknown,
 ): Promise<ActionResult<{ deliveryNumber: string }>> {
@@ -54,6 +94,7 @@ export async function createDeliveryAction(
         orderNumber: true,
         status: true,
         outstandingAmount: true,
+        addressLine: true,
         garments: { select: { id: true }, where: { status: { notIn: ["DELIVERED", "LOST"] } } },
       },
     });
@@ -63,6 +104,21 @@ export async function createDeliveryAction(
 
     if (["CANCELLED", "REFUNDED", "DELIVERED"].includes(order.status)) {
       throw new BusinessRuleError("This order is closed");
+    }
+
+    if (input.driverId) {
+      const driver = await prisma.driver.findUnique({
+        where: { id: input.driverId },
+        select: { user: { select: { firmId: true, status: true } } },
+      });
+      if (!driver) throw new NotFoundError("Driver not found");
+      assertFirmAccess(user, driver.user.firmId);
+      if (driver.user.status !== "ACTIVE") throw new BusinessRuleError("That driver account is not active");
+    }
+
+    // An address typed here for an order that had none is kept on the order.
+    if (!order.addressLine) {
+      await prisma.order.update({ where: { id: order.id }, data: { addressLine: input.addressLine } });
     }
 
     const delivery = await prisma.delivery.create({
@@ -120,7 +176,15 @@ export async function assignDriverAction(payload: unknown): Promise<ActionResult
     if (input.jobType === "PICKUP") {
       const pickup = await prisma.pickup.findUnique({
         where: { id: input.jobId },
-        select: { id: true, branchId: true, pickupNumber: true, status: true, firmId: true },
+        select: {
+          id: true,
+          branchId: true,
+          pickupNumber: true,
+          status: true,
+          firmId: true,
+          addressLine: true,
+          order: { select: { addressLine: true, landmark: true } },
+        },
       });
       if (!pickup) throw new NotFoundError("Pickup not found");
       assertFirmAccess(user, pickup.firmId);
@@ -128,10 +192,17 @@ export async function assignDriverAction(payload: unknown): Promise<ActionResult
       if (["PICKED_UP", "RECEIVED_AT_LAUNDRY", "CANCELLED"].includes(pickup.status)) {
         throw new BusinessRuleError("This pickup can no longer be reassigned");
       }
+      const addressLine = pickup.addressLine || pickup.order.addressLine;
+      if (!addressLine) {
+        throw new BusinessRuleError(
+          `${pickup.pickupNumber} has no address yet. Add one on the order before assigning it.`,
+        );
+      }
 
       await prisma.pickup.update({
         where: { id: pickup.id },
         data: {
+          ...(pickup.addressLine ? {} : { addressLine, landmark: pickup.order.landmark }),
           driverId: driver.id,
           status: "DRIVER_ASSIGNED",
           assignedAt: new Date(),

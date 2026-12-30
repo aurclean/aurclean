@@ -128,8 +128,8 @@ async function makeFirm(tag: string, opts: { name: string; branch: string; gstin
       totalAmount: opts.gstin ? 266.09 : 225.5,
       items: {
         create: [
-          { firmId, serviceId: svc.id, garmentTypeId: gt2.id, quantity: 4, unitPrice: 25, lineTotal: 100 },
-          { firmId, serviceId: svc.id, garmentTypeId: gt.id, quantity: 5, unitPrice: 25.1, lineTotal: 125.5 },
+          { firmId, serviceId: svc.id, garmentTypeId: gt2.id, quantity: 4, billedQuantity: 4, unitPrice: 25, lineTotal: 100 },
+          { firmId, serviceId: svc.id, garmentTypeId: gt.id, quantity: 5, billedQuantity: 5, unitPrice: 25.1, lineTotal: 125.5 },
         ],
       },
     },
@@ -177,8 +177,8 @@ async function makeFirm(tag: string, opts: { name: string; branch: string; gstin
       customerName: customer.name,
       customerPhone: customer.phone,
       customerAddress: "12 Main Road, Jeppu",
-      challanDate: new Date("2026-10-21T13:49:00"),
-      deliveryDate: new Date("2026-10-23T10:00:00"),
+      challanDate: new Date("2026-10-21T13:49:00+05:30"),
+      deliveryDate: new Date("2026-10-23T10:00:00+05:30"),
       subtotal: 999,
       gstAmount: 77,
       grandTotal: 1076,
@@ -277,6 +277,8 @@ after(async () => {
     await prisma.service.deleteMany({ where: { firmId } });
     await prisma.garmentType.deleteMany({ where: { firmId } });
     await prisma.setting.deleteMany({ where: { firmId } });
+    // Another suite running alongside may have opened a WhatsApp session for it.
+    await prisma.whatsAppSession.deleteMany({ where: { firmId } });
     await prisma.branch.deleteMany({ where: { firmId } });
     await prisma.firm.delete({ where: { id: firmId } });
   }
@@ -377,18 +379,18 @@ test("long challan paginates: repeated header, no blank or footer-only pages, to
   assert.match(last, /Lehenga/);
 });
 
-test("invoice: Bill of Supply (no GSTIN) vs Tax Invoice (GST firm) with each firm's data", async () => {
+test("invoice: GST never appears, even on a GST-registered firm's old tax-bearing invoice; figures stay exact", async () => {
   const a = await generateInvoicePDF(A.invoiceId, { firmId: A.firmId });
   const b = await generateInvoicePDF(B.invoiceId, { firmId: B.firmId });
   const ta = text(a.buffer);
   const tb = text(b.buffer);
 
   assert.match(ta, /Bill of Supply/);
-  assert.doesNotMatch(ta, /GSTIN|CGST|SGST|Tax Invoice/);
-  assert.match(tb, /Tax Invoice/);
-  assert.match(tb, /GSTIN: 29ABCDE1234F1Z5/);
-  assert.match(tb, /CGST \(9%\)/);
-  assert.match(tb, /SGST \(9%\)/);
+  // Firm B has a GSTIN and this invoice has 40.59 of tax stored inside its total.
+  for (const t of [ta, tb]) assert.doesNotMatch(t, /GST|29ABCDE1234F1Z5|Tax Invoice|Taxable|\d+%/i);
+  assert.match(ta, /Grand Total\s+₹225\.50/);
+  assert.match(tb, /Total \(inclusive of all taxes\)\s+₹266\.09/, "an old total that contains tax says so");
+  assert.doesNotMatch(tb, /Bill of Supply/);
 
   assert.match(ta, new RegExp(`Invoice No\\. ${A.invoiceNumber}`));
   assert.match(tb, new RegExp(`Invoice No\\. ${B.invoiceNumber}`));
@@ -501,7 +503,7 @@ test("invoice: 12 items stay on one page; 60 items paginate with repeated header
   fs.writeFileSync(f, buffer);
   for (let p = 1; p <= meta.pages; p++) {
     const t = execFileSync("pdftotext", ["-layout", "-f", String(p), "-l", String(p), f, "-"]).toString();
-    assert.match(t, /Item name\s+Quantity\s+Unit\s+Final Rate\s+Amount/, `page ${p} repeats the header`);
+    assert.match(t, /Item name\s+Quantity\s+Unit\s+Rate\s+Amount/, `page ${p} repeats the header`);
     assert.match(t, /Shirt Steam Press/, `page ${p} carries item rows`);
   }
   const last = execFileSync("pdftotext", ["-layout", "-f", String(meta.pages), "-l", String(meta.pages), f, "-"]).toString();

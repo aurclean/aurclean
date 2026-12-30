@@ -1,8 +1,9 @@
 "use client";
 
-import { useEffect, useMemo, useState, useTransition } from "react";
+import { useEffect, useMemo, useRef, useState, useTransition } from "react";
+import { createPortal } from "react-dom";
 import { useRouter } from "next/navigation";
-import { Plus, Trash2 } from "lucide-react";
+import { ChevronDown, Plus } from "lucide-react";
 import { toast } from "sonner";
 
 import { Button } from "@/components/ui/button";
@@ -18,96 +19,59 @@ import {
 } from "@/components/ui/select";
 import { Separator } from "@/components/ui/separator";
 import { FormError, FormField } from "@/components/shared/form-field";
-import { formatCurrency } from "@/lib/money";
+import { computeTotals, formatCurrency } from "@/lib/money";
+import { FLAT_UNIT, piecesFor, quantityProblem } from "@/lib/units";
+import { cn } from "@/lib/utils";
 import { createOrderAction, quoteOrderAction } from "@/app/(app)/orders/actions";
 import type { FieldErrors } from "@/lib/action-result";
 import { signalDataChange } from "@/components/shared/live-refresh";
+import { CustomerPicker, type PickedCustomer } from "@/app/(app)/orders/new/customer-picker";
 import {
-  CustomerPicker,
-  type PickedCustomer,
-} from "@/app/(app)/orders/new/customer-picker";
+  itemKey,
+  ItemPicker,
+  type CatalogueItem,
+  type GarmentTypeOption,
+  type ServiceOption,
+} from "@/app/(app)/orders/new/item-picker";
+import { linePieces, lineTotal, OrderLines, type OrderLine } from "@/app/(app)/orders/new/order-lines";
 
-export interface ServiceOption {
-  id: string;
-  name: string;
-  pricingMode: string;
-  basePrice: number;
-  turnaroundHours: number;
-}
-
-export interface GarmentTypeOption {
-  id: string;
-  name: string;
-  category: string;
-}
-
-export interface BranchOption {
-  id: string;
-  name: string;
-  code: string;
-}
-
-export interface B2BOption {
-  id: string;
-  businessName: string;
-  code: string;
-}
-
-interface LineItem {
-  key: string;
-  serviceId: string;
-  garmentTypeId: string;
-  quantity: number;
-  weightKg: number;
-  notes: string;
-  unitPrice: number;
-  lineTotal: number;
-  pricingMode: string;
-}
+const FORM_ID = "new-order-form";
 
 interface OrderFormProps {
   initialCustomer: PickedCustomer | null;
   services: ServiceOption[];
   garmentTypes: GarmentTypeOption[];
-  branches: BranchOption[];
-  b2bAccounts: B2BOption[];
+  rates: Record<string, number>;
+  frequent: string[];
+  branches: { id: string; name: string; code: string }[];
+  b2bAccounts: { id: string; businessName: string; code: string }[];
   defaultBranchId: string | null;
   canDiscount: boolean;
-  defaultGstRate: number;
-}
-
-const newLine = (services: ServiceOption[], garmentTypes: GarmentTypeOption[]): LineItem => ({
-  key: crypto.randomUUID(),
-  serviceId: services[0]?.id ?? "",
-  garmentTypeId: garmentTypes[0]?.id ?? "",
-  quantity: 1,
-  weightKg: 0,
-  notes: "",
-  unitPrice: 0,
-  lineTotal: 0,
-  pricingMode: services[0]?.pricingMode ?? "PER_PIECE",
-});
-
-function defaultDueDate(hours: number): string {
-  const due = new Date(Date.now() + hours * 60 * 60 * 1000);
-  const pad = (n: number) => String(n).padStart(2, "0");
-  return `${due.getFullYear()}-${pad(due.getMonth() + 1)}-${pad(due.getDate())}T${pad(due.getHours())}:${pad(due.getMinutes())}`;
+  canEditRate: boolean;
+  /** Prefilled due time, in shop time, ready for a datetime-local input. */
+  defaultDueAt: string;
 }
 
 export function OrderForm({
   initialCustomer,
   services,
   garmentTypes,
+  rates,
+  frequent,
   branches,
   b2bAccounts,
   defaultBranchId,
   canDiscount,
-  defaultGstRate,
+  canEditRate,
+  defaultDueAt,
 }: OrderFormProps) {
   const router = useRouter();
   const [isPending, startTransition] = useTransition();
   const [formError, setFormError] = useState<string | null>(null);
   const [fieldErrors, setFieldErrors] = useState<FieldErrors>({});
+  const errorRef = useRef<HTMLDivElement>(null);
+  const itemSearchRef = useRef<HTMLInputElement>(null);
+  const itemsCardRef = useRef<HTMLDivElement>(null);
 
   const [branchId, setBranchId] = useState(defaultBranchId ?? branches[0]?.id ?? "");
   const [type, setType] = useState("WALK_IN");
@@ -134,109 +98,101 @@ export function OrderForm({
     setLandmark(picked.landmark ?? "");
   };
 
-  const [expectedDeliveryAt, setExpectedDeliveryAt] = useState(() =>
-    defaultDueDate(services[0]?.turnaroundHours ?? 48),
-  );
+  const [expectedDeliveryAt, setExpectedDeliveryAt] = useState(defaultDueAt);
   const [pickupScheduledAt, setPickupScheduledAt] = useState("");
 
-  const [items, setItems] = useState<LineItem[]>(() => [newLine(services, garmentTypes)]);
+  const [lines, setLines] = useState<OrderLine[]>([]);
   const [discountAmount, setDiscountAmount] = useState(0);
   const [discountReason, setDiscountReason] = useState("");
-  const [gstRate, setGstRate] = useState(defaultGstRate);
   const [advanceAmount, setAdvanceAmount] = useState(0);
   const [advanceMethod, setAdvanceMethod] = useState("CASH");
 
   const [specialInstructions, setSpecialInstructions] = useState("");
   const [stainNotes, setStainNotes] = useState("");
   const [damageNotes, setDamageNotes] = useState("");
+  const [moreOpen, setMoreOpen] = useState(false);
+  const [mounted, setMounted] = useState(false);
+  useEffect(() => setMounted(true), []);
 
-  const [totals, setTotals] = useState({
-    subtotal: 0,
-    discountAmount: 0,
-    taxableAmount: 0,
-    gstAmount: 0,
-    totalAmount: 0,
-  });
-
-  const serviceById = useMemo(
-    () => new Map(services.map((service) => [service.id, service])),
-    [services],
-  );
-
-  // Re-price from the server whenever the basket changes, so the counter always
-  // sees the same numbers the server will persist (B2B rate cards included).
+  // Rates come from the server for exactly the lines on the order, so the
+  // counter sees what booking will charge - contract rate cards included.
   const quoteKey = JSON.stringify({
-    items: items.map((item) => ({
-      serviceId: item.serviceId,
-      garmentTypeId: item.garmentTypeId,
-      quantity: item.quantity,
-      weightKg: item.weightKg,
-    })),
-    b2bAccountId,
-    discountAmount,
-    gstRate,
+    items: lines.map(({ serviceId, garmentTypeId }) => ({ serviceId, garmentTypeId })),
+    b2bAccountId: b2bAccountId === "none" ? null : b2bAccountId,
   });
 
   useEffect(() => {
-    const payload = JSON.parse(quoteKey) as {
-      items: { serviceId: string; garmentTypeId: string; quantity: number; weightKg: number }[];
-      b2bAccountId: string;
-      discountAmount: number;
-      gstRate: number;
-    };
-
-    const valid = payload.items.filter((item) => item.serviceId && item.garmentTypeId);
-    if (valid.length === 0) {
-      setTotals({
-        subtotal: 0,
-        discountAmount: 0,
-        taxableAmount: 0,
-        gstAmount: 0,
-        totalAmount: 0,
-      });
-      return;
-    }
+    const payload = JSON.parse(quoteKey) as Parameters<typeof quoteOrderAction>[0];
+    if (payload.items.length === 0) return;
 
     let cancelled = false;
-    void quoteOrderAction({
-      items: valid,
-      b2bAccountId: payload.b2bAccountId === "none" ? null : payload.b2bAccountId,
-      discountAmount: payload.discountAmount,
-      gstRate: payload.gstRate,
-    }).then((result) => {
-      if (cancelled || !result.ok) return;
-      setTotals({
-        subtotal: result.data.subtotal,
-        discountAmount: result.data.discountAmount,
-        taxableAmount: result.data.taxableAmount,
-        gstAmount: result.data.gstAmount,
-        totalAmount: result.data.totalAmount,
-      });
-      setItems((current) =>
-        current.map((item, index) => {
-          const line = result.data.lines[index];
-          return line
-            ? {
-                ...item,
-                unitPrice: line.unitPrice,
-                lineTotal: line.lineTotal,
-                pricingMode: line.pricingMode,
-              }
-            : item;
+    void quoteOrderAction(payload).then((result) => {
+      if (cancelled) return;
+      if (!result.ok) {
+        toast.error(result.error);
+        return;
+      }
+      setLines((current) =>
+        current.map((line, index) => {
+          const quoted = result.data[index];
+          if (!quoted || (quoted.unitPrice === line.rate && quoted.unit === line.unit)) return line;
+          return { ...line, rate: quoted.unitPrice, unit: quoted.unit };
         }),
       );
     });
-
     return () => {
       cancelled = true;
     };
   }, [quoteKey]);
 
-  const updateItem = (key: string, patch: Partial<LineItem>) => {
-    setItems((current) =>
-      current.map((item) => (item.key === key ? { ...item, ...patch } : item)),
-    );
+  const addItem = (item: CatalogueItem) => {
+    setLines((current) => {
+      const existing = current.find(
+        (line) => itemKey(line.serviceId, line.garmentTypeId) === item.key && !line.notes && line.customRate === null,
+      );
+      if (existing) {
+        if (existing.unit === FLAT_UNIT) return current;
+        return current.map((line) =>
+          line === existing ? { ...line, quantity: Math.round((line.quantity + 1) * 1000) / 1000 } : line,
+        );
+      }
+      return [
+        ...current,
+        {
+          key: crypto.randomUUID(),
+          serviceId: item.serviceId,
+          serviceName: item.serviceName,
+          garmentTypeId: item.garmentTypeId,
+          garmentName: item.garmentName,
+          unit: item.unit,
+          quantity: 1,
+          pieces: 1,
+          rate: item.rate,
+          customRate: null,
+          notes: "",
+        },
+      ];
+    });
   };
+
+  const updateLine = (key: string, patch: Partial<OrderLine>) =>
+    setLines((current) => current.map((line) => (line.key === key ? { ...line, ...patch } : line)));
+
+  const quantities = useMemo(() => {
+    const map = new Map<string, number>();
+    for (const line of lines) {
+      const key = itemKey(line.serviceId, line.garmentTypeId);
+      map.set(key, (map.get(key) ?? 0) + line.quantity);
+    }
+    return map;
+  }, [lines]);
+
+  // Same arithmetic, from the same helpers, that the server uses when saving.
+  const totals = computeTotals({
+    subtotal: lines.reduce((sum, line) => sum + lineTotal(line), 0),
+    discountAmount,
+  });
+  const totalPieces = lines.reduce((sum, line) => sum + linePieces(line), 0);
 
   /**
    * Where to go after a successful booking. A counter working through a queue
@@ -254,7 +210,7 @@ export function OrderForm({
     setCity("");
     setPincode("");
     setLandmark("");
-    setItems([newLine(services, garmentTypes)]);
+    setLines([]);
     setDiscountAmount(0);
     setDiscountReason("");
     setAdvanceAmount(0);
@@ -267,9 +223,22 @@ export function OrderForm({
     window.scrollTo({ top: 0, behavior: "smooth" });
   };
 
+  const fail = (message: string, errors: FieldErrors = {}) => {
+    setFormError(message);
+    setFieldErrors(errors);
+    toast.error(message);
+    requestAnimationFrame(() => errorRef.current?.scrollIntoView({ block: "center", behavior: "smooth" }));
+  };
+
   const submit = () => {
     setFormError(null);
     setFieldErrors({});
+
+    if (lines.length === 0) return fail("Add at least one item to the order");
+    const bad = lines.find((line) => line.unit !== FLAT_UNIT && quantityProblem(line.unit, line.quantity));
+    if (bad) {
+      return fail(`${bad.garmentName} ${bad.serviceName}: ${quantityProblem(bad.unit, bad.quantity)}`);
+    }
 
     startTransition(async () => {
       const result = await createOrderAction({
@@ -286,16 +255,17 @@ export function OrderForm({
         landmark,
         b2bAccountId: b2bAccountId === "none" ? null : b2bAccountId,
         expectedDeliveryAt,
-        items: items.map((item) => ({
-          serviceId: item.serviceId,
-          garmentTypeId: item.garmentTypeId,
-          quantity: item.quantity,
-          weightKg: item.weightKg,
-          notes: item.notes,
+        items: lines.map((line) => ({
+          serviceId: line.serviceId,
+          garmentTypeId: line.garmentTypeId,
+          unit: line.unit,
+          quantity: line.quantity,
+          pieces: piecesFor(line.unit, line.quantity) === null ? line.pieces : null,
+          unitPriceOverride: line.customRate,
+          notes: line.notes,
         })),
         discountAmount,
         discountReason,
-        gstRate,
         advanceAmount,
         advanceMethod,
         specialInstructions,
@@ -306,7 +276,7 @@ export function OrderForm({
 
       if (result.ok) {
         toast.success(
-          `${result.data.orderNumber} created with ${result.data.garmentCount} tagged garments`,
+          `${result.data.orderNumber} created with ${result.data.garmentCount} tagged garment${result.data.garmentCount === 1 ? "" : "s"}`,
         );
         signalDataChange();
         if (after === "again") {
@@ -322,74 +292,141 @@ export function OrderForm({
           router.push(`/orders/${result.data.id}`);
         }
       } else {
-        setFormError(result.error);
-        setFieldErrors(result.fieldErrors ?? {});
-        toast.error(result.error);
+        fail(result.error, result.fieldErrors ?? {});
       }
     });
   };
 
-  const needsAddress = type !== "WALK_IN";
-  const totalPieces = items.reduce((sum, item) => sum + (item.quantity || 0), 0);
+  const goToItems = () => {
+    itemsCardRef.current?.scrollIntoView({ block: "start", behavior: "smooth" });
+    itemSearchRef.current?.focus({ preventScroll: true });
+  };
+
+  const forJob = type === "PICKUP" ? "pickup" : type === "DELIVERY" ? "delivery" : null;
+  const showContact = !customer || Boolean(fieldErrors.customerName || fieldErrors.customerPhone);
+  const extras = [
+    priority !== "NORMAL" ? priority.toLowerCase() : null,
+    b2bAccountId !== "none" ? "corporate account" : null,
+    !forJob && addressLine ? "address" : null,
+    specialInstructions || stainNotes || damageNotes ? "notes" : null,
+  ].filter(Boolean);
+
+  const addressFields = (
+    <>
+      <FormField
+        label="Address"
+        htmlFor="addressLine"
+        className="sm:col-span-2 lg:col-span-4"
+        hint={
+          forJob
+            ? `Optional now — needed before the ${forJob} can be assigned`
+            : "Optional — can be added later"
+        }
+        error={fieldErrors.addressLine}
+      >
+        <Input
+          id="addressLine"
+          value={addressLine}
+          onChange={(event) => setAddressLine(event.target.value)}
+          placeholder="Flat / house, street, area"
+        />
+      </FormField>
+      <FormField label="City" htmlFor="city">
+        <Input id="city" value={city} onChange={(event) => setCity(event.target.value)} />
+      </FormField>
+      <FormField label="Pincode" htmlFor="pincode">
+        <Input id="pincode" value={pincode} onChange={(event) => setPincode(event.target.value)} inputMode="numeric" />
+      </FormField>
+      <FormField label="Landmark" htmlFor="landmark" className="sm:col-span-2">
+        <Input id="landmark" value={landmark} onChange={(event) => setLandmark(event.target.value)} placeholder="Near…" />
+      </FormField>
+    </>
+  );
+
+  // Phones: running total, add and save stay under the thumb at all times. Drawn
+  // on <body> because the page's entrance animation would otherwise capture
+  // `fixed` and leave the bar at the end of the document.
+  const actionBar = (
+    <div
+      role="region"
+      aria-label="Order actions"
+      className="fixed inset-x-0 bottom-16 z-30 flex items-center gap-2 border-t border-border bg-card/95 px-3 py-2 backdrop-blur lg:hidden"
+    >
+      <div className="min-w-0 flex-1 leading-tight">
+        <p className="numeric truncate text-base font-semibold">{formatCurrency(totals.totalAmount)}</p>
+        <p className="text-xs text-muted-foreground">
+          {lines.length} item{lines.length === 1 ? "" : "s"}
+        </p>
+      </div>
+      <Button type="button" variant="outline" onClick={goToItems}>
+        <Plus /> Add item
+      </Button>
+      <Button type="submit" form={FORM_ID} loading={isPending} onClick={() => setAfter("view")}>
+        Save
+      </Button>
+    </div>
+  );
 
   return (
     <form
-      className="grid grid-cols-1 gap-5 lg:grid-cols-3"
+      id={FORM_ID}
+      className="grid grid-cols-1 gap-4 pb-16 lg:grid-cols-[minmax(0,1fr)_25rem] lg:pb-0"
+      noValidate
+      onKeyDown={(event) => {
+        // Enter in a field moves on; only the Save buttons save the order.
+        if (event.key === "Enter" && (event.target as HTMLElement).tagName === "INPUT") event.preventDefault();
+      }}
       onSubmit={(event) => {
         event.preventDefault();
         submit();
       }}
     >
-      <div className="space-y-5 lg:col-span-2">
-        {formError ? <FormError message={formError} /> : null}
+      <div className="min-w-0 space-y-4">
+        <div ref={errorRef}>{formError ? <FormError message={formError} /> : null}</div>
 
         <Card>
-          <CardHeader>
-            <CardTitle>Customer & booking</CardTitle>
-          </CardHeader>
-          <CardContent className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-            <div className="sm:col-span-2">
-              <CustomerPicker
-                selected={customer}
-                onSelect={applyCustomer}
-                onClear={() => setCustomer(null)}
-              />
+          <CardContent className="grid grid-cols-1 gap-3 pt-5 sm:grid-cols-2 lg:grid-cols-4">
+            <div className="sm:col-span-2 lg:col-span-4">
+              <CustomerPicker selected={customer} onSelect={applyCustomer} onClear={() => setCustomer(null)} />
             </div>
 
-            <FormField label="Customer name" htmlFor="customerName" required error={fieldErrors.customerName}>
-              <Input
-                id="customerName"
-                value={customerName}
-                onChange={(event) => setCustomerName(event.target.value)}
-                placeholder="e.g. Priya Sharma"
-                required
-              />
-            </FormField>
-
-            <FormField label="Phone number" htmlFor="customerPhone" required error={fieldErrors.customerPhone}>
-              <Input
-                id="customerPhone"
-                value={customerPhone}
-                onChange={(event) => setCustomerPhone(event.target.value)}
-                placeholder="9876543210"
-                inputMode="tel"
-                required
-              />
-            </FormField>
-
-            <FormField label="Email" htmlFor="customerEmail" error={fieldErrors.customerEmail}>
-              <Input
-                id="customerEmail"
-                type="email"
-                value={customerEmail}
-                onChange={(event) => setCustomerEmail(event.target.value)}
-                placeholder="optional"
-              />
-            </FormField>
+            {showContact ? (
+              <>
+                <FormField
+                  label="Customer name"
+                  htmlFor="customerName"
+                  required
+                  className="lg:col-span-2"
+                  error={fieldErrors.customerName}
+                >
+                  <Input
+                    id="customerName"
+                    value={customerName}
+                    onChange={(event) => setCustomerName(event.target.value)}
+                    placeholder="e.g. Priya Sharma"
+                  />
+                </FormField>
+                <FormField
+                  label="Phone number"
+                  htmlFor="customerPhone"
+                  required
+                  className="lg:col-span-2"
+                  error={fieldErrors.customerPhone}
+                >
+                  <Input
+                    id="customerPhone"
+                    value={customerPhone}
+                    onChange={(event) => setCustomerPhone(event.target.value)}
+                    placeholder="9876543210"
+                    inputMode="tel"
+                  />
+                </FormField>
+              </>
+            ) : null}
 
             <FormField label="Order type">
               <Select value={type} onValueChange={setType}>
-                <SelectTrigger><SelectValue /></SelectTrigger>
+                <SelectTrigger aria-label="Order type"><SelectValue /></SelectTrigger>
                 <SelectContent>
                   <SelectItem value="WALK_IN">Walk-in</SelectItem>
                   <SelectItem value="PICKUP">Pickup</SelectItem>
@@ -398,47 +435,17 @@ export function OrderForm({
               </Select>
             </FormField>
 
-            {needsAddress ? (
-              <>
-                <FormField
-                  label="Address"
-                  htmlFor="addressLine"
-                  required
-                  className="sm:col-span-2"
-                  error={fieldErrors.addressLine}
-                >
-                  <Textarea
-                    id="addressLine"
-                    value={addressLine}
-                    onChange={(event) => setAddressLine(event.target.value)}
-                    placeholder="Flat / house, street, area"
-                    required
-                  />
-                </FormField>
-                <FormField label="City" htmlFor="city">
-                  <Input id="city" value={city} onChange={(e) => setCity(e.target.value)} />
-                </FormField>
-                <FormField label="Pincode" htmlFor="pincode">
-                  <Input
-                    id="pincode"
-                    value={pincode}
-                    onChange={(e) => setPincode(e.target.value)}
-                    inputMode="numeric"
-                  />
-                </FormField>
-                <FormField label="Landmark" htmlFor="landmark" className="sm:col-span-2">
-                  <Input
-                    id="landmark"
-                    value={landmark}
-                    onChange={(e) => setLandmark(e.target.value)}
-                    placeholder="Near…"
-                  />
-                </FormField>
-              </>
-            ) : null}
+            <FormField label="Expected delivery" htmlFor="expectedDeliveryAt" required error={fieldErrors.expectedDeliveryAt}>
+              <Input
+                id="expectedDeliveryAt"
+                type="datetime-local"
+                value={expectedDeliveryAt}
+                onChange={(event) => setExpectedDeliveryAt(event.target.value)}
+              />
+            </FormField>
 
             {type === "PICKUP" ? (
-              <FormField label="Pickup scheduled for" htmlFor="pickupScheduledAt" className="sm:col-span-2">
+              <FormField label="Pickup scheduled for" htmlFor="pickupScheduledAt" error={fieldErrors.pickupScheduledAt}>
                 <Input
                   id="pickupScheduledAt"
                   type="datetime-local"
@@ -449,10 +456,10 @@ export function OrderForm({
             ) : null}
 
             {branches.length > 1 ? (
-              <FormField label="Branch" required>
+              <FormField label="Branch" required error={fieldErrors.branchId}>
                 <Select value={branchId} onValueChange={setBranchId}>
-                  <SelectTrigger><SelectValue placeholder="Select branch" /></SelectTrigger>
-                  <SelectContent>
+                  <SelectTrigger aria-label="Branch"><SelectValue placeholder="Select branch" /></SelectTrigger>
+                  <SelectContent searchable searchPlaceholder="Search branches…">
                     {branches.map((branch) => (
                       <SelectItem key={branch.id} value={branch.id}>
                         {branch.name} ({branch.code})
@@ -463,312 +470,190 @@ export function OrderForm({
               </FormField>
             ) : null}
 
-            <FormField label="Priority">
-              <Select value={priority} onValueChange={setPriority}>
-                <SelectTrigger><SelectValue /></SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="NORMAL">Normal</SelectItem>
-                  <SelectItem value="EXPRESS">Express</SelectItem>
-                  <SelectItem value="URGENT">Urgent</SelectItem>
-                </SelectContent>
-              </Select>
-            </FormField>
+            {forJob ? addressFields : null}
+          </CardContent>
+        </Card>
 
-            <FormField
-              label="Expected delivery"
-              htmlFor="expectedDeliveryAt"
-              required
-              error={fieldErrors.expectedDeliveryAt}
-            >
-              <Input
-                id="expectedDeliveryAt"
-                type="datetime-local"
-                value={expectedDeliveryAt}
-                onChange={(event) => setExpectedDeliveryAt(event.target.value)}
-                required
-              />
-            </FormField>
+        <Card ref={itemsCardRef} className="scroll-mt-4">
+          <CardHeader className="pb-3">
+            <CardTitle>Add items</CardTitle>
+          </CardHeader>
+          <CardContent>
+            <ItemPicker
+              services={services}
+              garmentTypes={garmentTypes}
+              rates={rates}
+              frequent={frequent}
+              quantities={quantities}
+              onAdd={addItem}
+              searchRef={itemSearchRef}
+            />
+          </CardContent>
+        </Card>
 
-            {b2bAccounts.length > 0 ? (
-              <FormField
-                label="Corporate account"
-                hint="Applies the account's contracted rate card"
-              >
-                <Select value={b2bAccountId} onValueChange={setB2bAccountId}>
-                  <SelectTrigger><SelectValue /></SelectTrigger>
+        <Card>
+          <button
+            type="button"
+            aria-expanded={moreOpen}
+            onClick={() => setMoreOpen((open) => !open)}
+            className="flex w-full items-center justify-between gap-3 px-6 py-4 text-left"
+          >
+            <span>
+              <span className="block text-sm font-semibold">More details</span>
+              <span className="block text-xs text-muted-foreground">
+                {extras.length > 0
+                  ? `Includes ${extras.join(", ")}`
+                  : `Priority, ${forJob ? "" : "address, "}email, notes${b2bAccounts.length > 0 ? ", corporate account" : ""} — all optional`}
+              </span>
+            </span>
+            <ChevronDown className={cn("size-4 shrink-0 transition-transform", moreOpen && "rotate-180")} />
+          </button>
+          {moreOpen ? (
+            <CardContent className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
+              <FormField label="Priority">
+                <Select value={priority} onValueChange={setPriority}>
+                  <SelectTrigger aria-label="Priority"><SelectValue /></SelectTrigger>
                   <SelectContent>
-                    <SelectItem value="none">Retail customer</SelectItem>
-                    {b2bAccounts.map((account) => (
-                      <SelectItem key={account.id} value={account.id}>
-                        {account.businessName} ({account.code})
-                      </SelectItem>
-                    ))}
+                    <SelectItem value="NORMAL">Normal</SelectItem>
+                    <SelectItem value="EXPRESS">Express</SelectItem>
+                    <SelectItem value="URGENT">Urgent</SelectItem>
                   </SelectContent>
                 </Select>
               </FormField>
-            ) : null}
-          </CardContent>
-        </Card>
-
-        <Card>
-          <CardHeader className="flex-row items-center justify-between space-y-0">
-            <CardTitle>Garments & services</CardTitle>
-            <Button
-              type="button"
-              variant="outline"
-              size="sm"
-              onClick={() => setItems((current) => [...current, newLine(services, garmentTypes)])}
-            >
-              <Plus /> Add line
-            </Button>
-          </CardHeader>
-          <CardContent className="space-y-3">
-            {fieldErrors.items ? (
-              <FormError message={fieldErrors.items[0]} />
-            ) : null}
-
-            {items.map((item, index) => {
-              const service = serviceById.get(item.serviceId);
-              const byWeight = service?.pricingMode === "PER_KG";
-              return (
-                <div
-                  key={item.key}
-                  className="grid grid-cols-1 gap-3 rounded-lg border border-border p-3 sm:grid-cols-12"
+              <FormField label="Email" htmlFor="customerEmail" error={fieldErrors.customerEmail}>
+                <Input
+                  id="customerEmail"
+                  type="email"
+                  value={customerEmail}
+                  onChange={(event) => setCustomerEmail(event.target.value)}
+                  placeholder="optional"
+                />
+              </FormField>
+              {b2bAccounts.length > 0 ? (
+                <FormField
+                  label="Corporate account"
+                  hint="Applies the account's contracted rate card"
+                  className="sm:col-span-2"
                 >
-                  <div className="sm:col-span-4">
-                    <FormField label="Service">
-                      <Select
-                        value={item.serviceId}
-                        onValueChange={(value) =>
-                          updateItem(item.key, {
-                            serviceId: value,
-                            pricingMode:
-                              serviceById.get(value)?.pricingMode ?? "PER_PIECE",
-                          })
-                        }
-                      >
-                        <SelectTrigger><SelectValue placeholder="Service" /></SelectTrigger>
-                        <SelectContent>
-                          {services.map((option) => (
-                            <SelectItem key={option.id} value={option.id}>
-                              {option.name}
-                            </SelectItem>
-                          ))}
-                        </SelectContent>
-                      </Select>
-                    </FormField>
-                  </div>
-
-                  <div className="sm:col-span-3">
-                    <FormField label="Garment">
-                      <Select
-                        value={item.garmentTypeId}
-                        onValueChange={(value) => updateItem(item.key, { garmentTypeId: value })}
-                      >
-                        <SelectTrigger><SelectValue placeholder="Garment" /></SelectTrigger>
-                        <SelectContent>
-                          {garmentTypes.map((option) => (
-                            <SelectItem key={option.id} value={option.id}>
-                              {option.name}
-                            </SelectItem>
-                          ))}
-                        </SelectContent>
-                      </Select>
-                    </FormField>
-                  </div>
-
-                  <div className="sm:col-span-2">
-                    <FormField label="Pieces" hint="One tag per piece">
-                      <Input
-                        type="number"
-                        min={1}
-                        value={item.quantity}
-                        onChange={(event) =>
-                          updateItem(item.key, {
-                            quantity: Math.max(1, Number(event.target.value) || 1),
-                          })
-                        }
-                      />
-                    </FormField>
-                  </div>
-
-                  <div className="sm:col-span-2">
-                    <FormField label={byWeight ? "Weight (kg) *" : "Weight (kg)"}>
-                      <Input
-                        type="number"
-                        min={0}
-                        step="0.01"
-                        value={item.weightKg}
-                        onChange={(event) =>
-                          updateItem(item.key, {
-                            weightKg: Math.max(0, Number(event.target.value) || 0),
-                          })
-                        }
-                      />
-                    </FormField>
-                  </div>
-
-                  <div className="flex items-end justify-between gap-2 sm:col-span-1">
-                    <Button
-                      type="button"
-                      variant="ghost"
-                      size="icon"
-                      aria-label="Remove line"
-                      disabled={items.length === 1}
-                      onClick={() =>
-                        setItems((current) => current.filter((line) => line.key !== item.key))
-                      }
-                    >
-                      <Trash2 className="text-destructive" />
-                    </Button>
-                  </div>
-
-                  <div className="sm:col-span-9">
-                    <Input
-                      value={item.notes}
-                      onChange={(event) => updateItem(item.key, { notes: event.target.value })}
-                      placeholder="Line note — stains, special handling…"
-                      className="h-8 text-xs"
-                    />
-                  </div>
-
-                  <div className="flex items-center justify-end sm:col-span-3">
-                    <p className="text-sm numeric">
-                      <span className="text-muted-foreground">
-                        {formatCurrency(item.unitPrice)} ×{" "}
-                        {byWeight ? `${item.weightKg} kg` : item.quantity}
-                      </span>
-                      <span className="ml-2 font-semibold">
-                        {formatCurrency(item.lineTotal)}
-                      </span>
-                    </p>
-                  </div>
-                </div>
-              );
-            })}
-          </CardContent>
-        </Card>
-
-        <Card>
-          <CardHeader>
-            <CardTitle>Notes</CardTitle>
-          </CardHeader>
-          <CardContent className="grid grid-cols-1 gap-4 sm:grid-cols-3">
-            <FormField label="Special instructions">
-              <Textarea
-                value={specialInstructions}
-                onChange={(event) => setSpecialInstructions(event.target.value)}
-                placeholder="Handle with care, no starch…"
-              />
-            </FormField>
-            <FormField label="Stain notes">
-              <Textarea
-                value={stainNotes}
-                onChange={(event) => setStainNotes(event.target.value)}
-                placeholder="Ink on left cuff…"
-              />
-            </FormField>
-            <FormField label="Damage notes">
-              <Textarea
-                value={damageNotes}
-                onChange={(event) => setDamageNotes(event.target.value)}
-                placeholder="Loose button, small tear…"
-              />
-            </FormField>
-          </CardContent>
+                  <Select value={b2bAccountId} onValueChange={setB2bAccountId}>
+                    <SelectTrigger aria-label="Corporate account"><SelectValue /></SelectTrigger>
+                    <SelectContent searchable searchPlaceholder="Search accounts…">
+                      <SelectItem value="none">Retail customer</SelectItem>
+                      {b2bAccounts.map((account) => (
+                        <SelectItem key={account.id} value={account.id}>
+                          {account.businessName} ({account.code})
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                </FormField>
+              ) : null}
+              {forJob ? null : addressFields}
+              <div className="grid grid-cols-1 gap-3 sm:col-span-2 sm:grid-cols-3 lg:col-span-4">
+                <FormField label="Special instructions">
+                  <Textarea
+                    value={specialInstructions}
+                    onChange={(event) => setSpecialInstructions(event.target.value)}
+                    placeholder="Handle with care, no starch…"
+                  />
+                </FormField>
+                <FormField label="Stain notes">
+                  <Textarea
+                    value={stainNotes}
+                    onChange={(event) => setStainNotes(event.target.value)}
+                    placeholder="Ink on left cuff…"
+                  />
+                </FormField>
+                <FormField label="Damage notes">
+                  <Textarea
+                    value={damageNotes}
+                    onChange={(event) => setDamageNotes(event.target.value)}
+                    placeholder="Loose button, small tear…"
+                  />
+                </FormField>
+              </div>
+            </CardContent>
+          ) : null}
         </Card>
       </div>
 
-      <div className="lg:col-span-1">
-        <Card className="lg:sticky lg:top-20">
-          <CardHeader>
-            <CardTitle>Summary</CardTitle>
+      <div className="min-w-0">
+        <Card className="lg:sticky lg:top-4 lg:flex lg:max-h-[calc(100dvh-2rem)] lg:flex-col">
+          <CardHeader className="flex-row items-center justify-between space-y-0 pb-2">
+            <CardTitle>Order summary</CardTitle>
+            <span className="text-xs text-muted-foreground">
+              {lines.length} item{lines.length === 1 ? "" : "s"} · {totalPieces} pc{totalPieces === 1 ? "" : "s"}
+            </span>
           </CardHeader>
-          <CardContent className="space-y-3">
-            <dl className="space-y-1.5 text-sm">
-              <div className="flex justify-between">
-                <dt className="text-muted-foreground">Pieces</dt>
-                <dd className="numeric font-medium">{totalPieces}</dd>
-              </div>
+          <CardContent className="space-y-3 lg:flex lg:min-h-0 lg:flex-1 lg:flex-col">
+            {fieldErrors.items ? <FormError message={fieldErrors.items[0]} /> : null}
+            <div className="lg:min-h-24 lg:flex-1 lg:overflow-y-auto">
+              <OrderLines
+                lines={lines}
+                canEditRate={canEditRate}
+                onChange={updateLine}
+                onRemove={(key) => setLines((current) => current.filter((line) => line.key !== key))}
+              />
+            </div>
+
+            <Separator />
+
+            <dl className="space-y-1 text-sm">
               <div className="flex justify-between">
                 <dt className="text-muted-foreground">Subtotal</dt>
                 <dd className="numeric">{formatCurrency(totals.subtotal)}</dd>
               </div>
               <div className="flex justify-between">
                 <dt className="text-muted-foreground">Discount</dt>
-                <dd className="numeric text-destructive">
-                  −{formatCurrency(totals.discountAmount)}
+                <dd className="numeric">
+                  {totals.discountAmount > 0 ? "−" : ""}
+                  {formatCurrency(totals.discountAmount)}
                 </dd>
               </div>
-              <div className="flex justify-between">
-                <dt className="text-muted-foreground">Taxable</dt>
-                <dd className="numeric">{formatCurrency(totals.taxableAmount)}</dd>
-              </div>
-              <div className="flex justify-between">
-                <dt className="text-muted-foreground">GST ({gstRate}%)</dt>
-                <dd className="numeric">{formatCurrency(totals.gstAmount)}</dd>
+              <div className="flex items-baseline justify-between pt-1">
+                <dt className="font-medium">Grand Total</dt>
+                <dd className="numeric text-xl font-semibold">{formatCurrency(totals.totalAmount)}</dd>
               </div>
             </dl>
 
-            <Separator />
-
-            <div className="flex items-baseline justify-between">
-              <span className="font-medium">Total</span>
-              <span className="text-xl font-semibold numeric">
-                {formatCurrency(totals.totalAmount)}
-              </span>
-            </div>
-
-            <Separator />
-
-            {canDiscount ? (
-              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-                <FormField label="Discount ₹">
-                  <Input
-                    type="number"
-                    min={0}
-                    step="0.01"
-                    value={discountAmount}
-                    onChange={(event) =>
-                      setDiscountAmount(Math.max(0, Number(event.target.value) || 0))
-                    }
-                  />
-                </FormField>
-                <FormField label="GST %">
-                  <Input
-                    type="number"
-                    min={0}
-                    max={100}
-                    step="0.01"
-                    value={gstRate}
-                    onChange={(event) => setGstRate(Number(event.target.value) || 0)}
-                  />
-                </FormField>
-                <FormField label="Discount reason" className="sm:col-span-2">
-                  <Input
-                    value={discountReason}
-                    onChange={(event) => setDiscountReason(event.target.value)}
-                    placeholder="Loyalty, festive offer…"
-                  />
-                </FormField>
-              </div>
-            ) : null}
-
-            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-              <FormField label="Advance ₹" error={fieldErrors.advanceAmount}>
+            <div className="grid grid-cols-2 gap-2">
+              {canDiscount ? (
+                <>
+                  <FormField label="Discount ₹" htmlFor="discountAmount" error={fieldErrors.discountAmount}>
+                    <Input
+                      id="discountAmount"
+                      type="number"
+                      min={0}
+                      step="0.01"
+                      value={discountAmount || ""}
+                      placeholder="0"
+                      onChange={(event) => setDiscountAmount(Math.max(0, Number(event.target.value) || 0))}
+                    />
+                  </FormField>
+                  <FormField label="Reason" htmlFor="discountReason">
+                    <Input
+                      id="discountReason"
+                      value={discountReason}
+                      onChange={(event) => setDiscountReason(event.target.value)}
+                      placeholder="Loyalty, offer…"
+                    />
+                  </FormField>
+                </>
+              ) : null}
+              <FormField label="Advance ₹" htmlFor="advanceAmount" error={fieldErrors.advanceAmount}>
                 <Input
+                  id="advanceAmount"
                   type="number"
                   min={0}
                   step="0.01"
-                  value={advanceAmount}
-                  onChange={(event) =>
-                    setAdvanceAmount(Math.max(0, Number(event.target.value) || 0))
-                  }
+                  value={advanceAmount || ""}
+                  placeholder="0"
+                  onChange={(event) => setAdvanceAmount(Math.max(0, Number(event.target.value) || 0))}
                 />
               </FormField>
-              <FormField label="Method">
+              <FormField label="Payment method">
                 <Select value={advanceMethod} onValueChange={setAdvanceMethod}>
-                  <SelectTrigger><SelectValue /></SelectTrigger>
+                  <SelectTrigger aria-label="Payment method"><SelectValue /></SelectTrigger>
                   <SelectContent>
                     <SelectItem value="CASH">Cash</SelectItem>
                     <SelectItem value="UPI">UPI</SelectItem>
@@ -783,35 +668,24 @@ export function OrderForm({
 
             <div className="flex items-baseline justify-between text-sm">
               <span className="text-muted-foreground">Balance due</span>
-              <span className="font-semibold numeric">
+              <span className="numeric font-semibold">
                 {formatCurrency(Math.max(0, totals.totalAmount - advanceAmount))}
               </span>
             </div>
 
-            <Button
-              type="submit"
-              className="w-full"
-              size="lg"
-              loading={isPending}
-              onClick={() => setAfter("view")}
-            >
-              Save & view order
-            </Button>
-            <Button
-              type="submit"
-              variant="outline"
-              className="w-full"
-              disabled={isPending}
-              onClick={() => setAfter("again")}
-            >
-              <Plus /> Save & add another
-            </Button>
-            <p className="text-center text-xs text-muted-foreground">
-              {totalPieces} garment {totalPieces === 1 ? "tag" : "tags"} will be generated
-            </p>
+            <div className="grid grid-cols-2 gap-2">
+              <Button type="submit" variant="outline" disabled={isPending} onClick={() => setAfter("again")}>
+                <Plus /> Save & add another
+              </Button>
+              <Button type="submit" loading={isPending} onClick={() => setAfter("view")}>
+                Save & view order
+              </Button>
+            </div>
           </CardContent>
         </Card>
       </div>
+
+      {mounted ? createPortal(actionBar, document.body) : null}
     </form>
   );
 }

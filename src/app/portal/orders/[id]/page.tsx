@@ -3,7 +3,8 @@ import { notFound } from "next/navigation";
 
 import { prisma } from "@/lib/prisma";
 import { requirePortalCustomer } from "@/lib/portal-session";
-import { formatCurrency } from "@/lib/money";
+import { billTotalLabel, formatCurrency, num } from "@/lib/money";
+import { formatQuantity, unitLabel } from "@/lib/units";
 import { formatDate, formatDateTime } from "@/lib/dates";
 
 export const metadata = { title: "Order tracking" };
@@ -18,7 +19,14 @@ export default async function PortalOrderPage({ params }: { params: Promise<{ id
     where: { id, customerId: me.customerId, firmId: me.firmId },
     select: {
       id: true, orderNumber: true, status: true, placedAt: true, expectedDeliveryAt: true, deliveredAt: true,
-      totalAmount: true, paidAmount: true, outstandingAmount: true,
+      subtotal: true, discountAmount: true, gstAmount: true, totalAmount: true, paidAmount: true, outstandingAmount: true,
+      items: {
+        orderBy: { createdAt: "asc" },
+        select: {
+          id: true, unit: true, billedQuantity: true, unitPrice: true, lineTotal: true,
+          garmentType: { select: { name: true } }, service: { select: { name: true } },
+        },
+      },
       statusHistory: { orderBy: { createdAt: "asc" }, select: { toStatus: true, createdAt: true } },
       garments: { select: { status: true } },
       invoices: { select: { id: true, invoiceNumber: true, totalAmount: true, amountPaid: true, amountDue: true } },
@@ -65,7 +73,24 @@ export default async function PortalOrderPage({ params }: { params: Promise<{ id
 
       <section className="space-y-1 rounded-xl border bg-card p-4 text-sm">
         <h2 className="font-semibold">Invoice &amp; payment</h2>
-        <p className="flex justify-between"><span>Total</span><span>{formatCurrency(order.totalAmount)}</span></p>
+        <ul className="divide-y pb-2">
+          {order.items.map((item) => (
+            <li key={item.id} className="flex justify-between gap-3 py-2">
+              <span className="min-w-0">
+                {item.garmentType.name} {item.service.name}
+                <span className="block text-xs text-muted-foreground">
+                  {formatQuantity(num(item.billedQuantity))} {unitLabel(item.unit)} × {formatCurrency(item.unitPrice)}
+                </span>
+              </span>
+              <span className="shrink-0">{formatCurrency(item.lineTotal)}</span>
+            </li>
+          ))}
+        </ul>
+        <p className="flex justify-between"><span>Subtotal</span><span>{formatCurrency(order.subtotal)}</span></p>
+        {num(order.discountAmount) > 0 ? (
+          <p className="flex justify-between"><span>Discount</span><span>−{formatCurrency(order.discountAmount)}</span></p>
+        ) : null}
+        <p className="flex justify-between font-semibold"><span>{billTotalLabel(order.gstAmount)}</span><span>{formatCurrency(order.totalAmount)}</span></p>
         <p className="flex justify-between"><span>Paid</span><span>{formatCurrency(order.paidAmount)}</span></p>
         <p className="flex justify-between font-semibold"><span>Balance</span><span>{formatCurrency(order.outstandingAmount)}</span></p>
         {order.invoices.map((inv) => (

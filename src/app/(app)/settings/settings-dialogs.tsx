@@ -39,6 +39,11 @@ import {
   saveTemplateAction,
 } from "@/app/(app)/settings/actions";
 import type { FieldErrors } from "@/lib/action-result";
+import { todayInput } from "@/lib/dates";
+import { FLAT_UNIT, isKnownUnit, UNITS, unitLabel } from "@/lib/units";
+
+/** Select-only value: the text box beside it holds the real unit. */
+const CUSTOM_UNIT = "__custom__";
 
 const STAGES = [
   ["SORTING", "Sorting"],
@@ -144,7 +149,7 @@ export function BranchDialog({
           <FormField label="Reports to">
             <Select value={form.parentId} onValueChange={(parentId) => set({ parentId })}>
               <SelectTrigger><SelectValue /></SelectTrigger>
-              <SelectContent>
+              <SelectContent searchable>
                 <SelectItem value="none">No parent</SelectItem>
                 {branches
                   .filter((candidate) => candidate.id !== branch?.id)
@@ -242,7 +247,7 @@ export function ServiceDialog({
     code: string;
     name: string;
     description: string | null;
-    pricingMode: string;
+    unit: string;
     basePrice: number;
     turnaroundHours: number;
     stages: string[];
@@ -258,7 +263,7 @@ export function ServiceDialog({
     code: service?.code ?? "",
     name: service?.name ?? "",
     description: service?.description ?? "",
-    pricingMode: service?.pricingMode ?? "PER_PIECE",
+    unit: service?.unit ?? "PCS",
     basePrice: service?.basePrice ?? 0,
     turnaroundHours: service?.turnaroundHours ?? 48,
     stages: service?.stages ?? ["SORTING", "WASHING", "DRYING", "IRONING", "QUALITY_CHECK", "PACKING"],
@@ -310,20 +315,35 @@ export function ServiceDialog({
           <FormField label="Name" required error={fieldErrors.name}>
             <Input value={form.name} onChange={(event) => set({ name: event.target.value })} />
           </FormField>
-          <FormField label="Charged by">
+          <FormField label="Sold by" required error={fieldErrors.unit}>
             <Select
-              value={form.pricingMode}
-              onValueChange={(pricingMode) => set({ pricingMode })}
+              value={isKnownUnit(form.unit) ? form.unit : CUSTOM_UNIT}
+              onValueChange={(unit) => set({ unit: unit === CUSTOM_UNIT ? "" : unit })}
             >
-              <SelectTrigger><SelectValue /></SelectTrigger>
-              <SelectContent>
-                <SelectItem value="PER_PIECE">Per piece</SelectItem>
-                <SelectItem value="PER_KG">Per kilogram</SelectItem>
-                <SelectItem value="FLAT">Flat rate</SelectItem>
+              <SelectTrigger aria-label="Sold by"><SelectValue /></SelectTrigger>
+              <SelectContent searchPlaceholder="Search units…">
+                {UNITS.map((unit) => (
+                  <SelectItem key={unit.code} value={unit.code}>
+                    {unit.name} ({unit.label})
+                  </SelectItem>
+                ))}
+                <SelectItem value={FLAT_UNIT}>Flat rate (one price per line)</SelectItem>
+                <SelectItem value={CUSTOM_UNIT}>Custom unit…</SelectItem>
               </SelectContent>
             </Select>
           </FormField>
-          <FormField label="Base price ₹" required>
+          {isKnownUnit(form.unit) ? null : (
+            <FormField label="Custom unit" required hint="Printed on bills exactly as typed" error={fieldErrors.unit}>
+              <Input
+                aria-label="Custom unit"
+                value={form.unit}
+                maxLength={16}
+                placeholder="e.g. Panel, Seat, Bag"
+                onChange={(event) => set({ unit: event.target.value })}
+              />
+            </FormField>
+          )}
+          <FormField label={form.unit && form.unit !== FLAT_UNIT ? `Rate per ${unitLabel(form.unit)} ₹` : "Rate ₹"} required>
             <Input
               type="number"
               min={0}
@@ -729,7 +749,6 @@ export function GeneralSettingsForm({
   initial,
 }: {
   initial: {
-    gstRate: number;
     appName: string;
     defaultTurnaroundHours: number;
     lowStockAlerts: boolean;
@@ -763,16 +782,6 @@ export function GeneralSettingsForm({
           <Input
             value={form.appName}
             onChange={(event) => set({ appName: event.target.value })}
-          />
-        </FormField>
-        <FormField label="Default GST rate %">
-          <Input
-            type="number"
-            min={0}
-            max={100}
-            step="0.01"
-            value={form.gstRate}
-            onChange={(event) => set({ gstRate: Number(event.target.value) || 0 })}
           />
         </FormField>
         <FormField label="Default turnaround (hours)">
@@ -829,7 +838,7 @@ export function ExpenseDialog({
     paidTo: "",
     paymentMethod: "CASH",
     reference: "",
-    expenseDate: new Date().toISOString().slice(0, 10),
+    expenseDate: todayInput(),
   });
 
   const set = (patch: Partial<typeof form>) =>
@@ -909,7 +918,7 @@ export function ExpenseDialog({
             <FormField label="Branch">
               <Select value={form.branchId} onValueChange={(branchId) => set({ branchId })}>
                 <SelectTrigger><SelectValue /></SelectTrigger>
-                <SelectContent>
+                <SelectContent searchable>
                   {branches.map((branch) => (
                     <SelectItem key={branch.value} value={branch.value}>
                       {branch.label}

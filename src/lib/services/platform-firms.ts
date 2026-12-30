@@ -2,6 +2,7 @@ import "server-only";
 
 import { prisma } from "@/lib/prisma";
 import type { LoginEventType } from "@/generated/prisma/enums";
+import { formatDate } from "@/lib/dates";
 
 /**
  * Read models for the platform administrator. They are aggregates and
@@ -58,7 +59,7 @@ export async function getCodeStatuses(
 export function describeCodeStatus(s: CodeStatus): string {
   if (s.state === "REVOKED") return "Revoked — no sign-in until a new code is issued";
   const verb = s.lastAction === "CODE_REGENERATED" ? "Reissued" : "Issued";
-  const when = (s.lastActionAt ?? s.issuedAt)?.toLocaleDateString("en-GB", { day: "2-digit", month: "short", year: "numeric" });
+  const when = (s.lastActionAt ?? s.issuedAt) ? formatDate(s.lastActionAt ?? s.issuedAt) : null;
   return `Active · ${verb}${when ? ` ${when}` : ""}${s.lastActionBy ? ` by ${s.lastActionBy}` : ""}`;
 }
 

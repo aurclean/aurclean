@@ -34,6 +34,7 @@ import {
   saveSupplierAction,
 } from "@/app/(app)/purchases/actions";
 import type { FieldErrors } from "@/lib/action-result";
+import { todayInput } from "@/lib/dates";
 
 export interface ItemOption {
   id: string;
@@ -204,7 +205,7 @@ export function NewPurchaseOrderDialog({
 
   const [supplierId, setSupplierId] = useState(suppliers[0]?.id ?? "");
   const [branchId, setBranchId] = useState(defaultBranchId ?? branches[0]?.value ?? "");
-  const [orderDate, setOrderDate] = useState(new Date().toISOString().slice(0, 10));
+  const [orderDate, setOrderDate] = useState(todayInput());
   const [expectedDate, setExpectedDate] = useState("");
   const [notes, setNotes] = useState("");
   const [lines, setLines] = useState<POLine[]>([newLine()]);
@@ -244,7 +245,7 @@ export function NewPurchaseOrderDialog({
           <FormField label="Supplier" required>
             <Select value={supplierId} onValueChange={setSupplierId}>
               <SelectTrigger><SelectValue /></SelectTrigger>
-              <SelectContent>
+              <SelectContent searchable>
                 {suppliers.map((supplier) => (
                   <SelectItem key={supplier.id} value={supplier.id}>
                     {supplier.name} ({supplier.code})
@@ -258,7 +259,7 @@ export function NewPurchaseOrderDialog({
             <FormField label="Deliver to branch" required>
               <Select value={branchId} onValueChange={setBranchId}>
                 <SelectTrigger><SelectValue /></SelectTrigger>
-                <SelectContent>
+                <SelectContent searchable>
                   {branches.map((branch) => (
                     <SelectItem key={branch.value} value={branch.value}>
                       {branch.label}
@@ -317,7 +318,7 @@ export function NewPurchaseOrderDialog({
                     }
                   >
                     <SelectTrigger className="h-8 text-xs"><SelectValue /></SelectTrigger>
-                    <SelectContent>
+                    <SelectContent searchable>
                       {items.map((option) => (
                         <SelectItem key={option.id} value={option.id}>
                           {option.sku} · {option.name}
@@ -605,7 +606,7 @@ export function SupplierPaymentDialog({
               }}
             >
               <SelectTrigger><SelectValue /></SelectTrigger>
-              <SelectContent>
+              <SelectContent searchable>
                 {suppliers.map((supplier) => (
                   <SelectItem key={supplier.id} value={supplier.id}>
                     {supplier.name}
@@ -625,7 +626,7 @@ export function SupplierPaymentDialog({
               }}
             >
               <SelectTrigger><SelectValue /></SelectTrigger>
-              <SelectContent>
+              <SelectContent searchable>
                 <SelectItem value="none">On account</SelectItem>
                 {supplierInvoices.map((invoice) => (
                   <SelectItem key={invoice.id} value={invoice.id}>

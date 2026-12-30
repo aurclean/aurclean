@@ -5,7 +5,8 @@ import { AuthorizationError, getCurrentUser, hasPermission, requireFirmId } from
 import { isGlobalRole, PERMISSIONS } from "@/lib/rbac";
 import { RATE_LIMITS, rateLimit } from "@/lib/rate-limit";
 import { num, round2 } from "@/lib/money";
-import { resolveDateRange } from "@/lib/dates";
+import { formatDateTime, resolveDateRange } from "@/lib/dates";
+import { formatQuantity, unitLabel } from "@/lib/units";
 
 /** RFC 4180 quoting, with a guard against spreadsheet formula injection. */
 function csvCell(value: unknown): string {
@@ -24,6 +25,29 @@ function toCsv(headers: string[], rows: unknown[][]): string {
  * CSV export for the reports module. Each report re-checks its own permission
  * and is scoped to the branches the caller may see.
  */
+const ITEM_DETAIL = {
+  include: { service: { select: { name: true } }, garmentType: { select: { name: true } } },
+} as const;
+
+/** Every line with the rate it was sold at, e.g. "Shirt Dry Clean: 2 Pcs x 129 = 258". */
+function itemDetail(
+  items: {
+    garmentType: { name: string };
+    service: { name: string };
+    unit: string;
+    billedQuantity: unknown;
+    unitPrice: unknown;
+    lineTotal: unknown;
+  }[],
+) {
+  return items
+    .map(
+      (item) =>
+        `${item.garmentType.name} ${item.service.name}: ${formatQuantity(Number(item.billedQuantity))} ${unitLabel(item.unit)} x ${Number(item.unitPrice)} = ${Number(item.lineTotal)}`,
+    )
+    .join(" | ");
+}
+
 export async function GET(request: Request) {
   const user = await getCurrentUser();
   if (!user) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
@@ -78,7 +102,7 @@ export async function GET(request: Request) {
       const orders = await prisma.order.findMany({
         where: { firmId, ...branchFilter, placedAt: { gte: range.from, lte: range.to } },
         orderBy: { placedAt: "asc" },
-        include: { branch: { select: { name: true } } },
+        include: { branch: { select: { name: true } }, items: ITEM_DETAIL },
       });
       csv = toCsv(
         [
@@ -90,17 +114,19 @@ export async function GET(request: Request) {
           "Delivered",
           "Status",
           "Pieces",
+          "Items (qty x rate = amount)",
           "Turnaround hours",
         ],
         orders.map((order) => [
           order.orderNumber,
           order.branch.name,
           order.customerName,
-          order.placedAt.toISOString(),
-          order.expectedDeliveryAt.toISOString(),
-          order.deliveredAt?.toISOString() ?? "",
+          formatDateTime(order.placedAt),
+          formatDateTime(order.expectedDeliveryAt),
+          order.deliveredAt ? formatDateTime(order.deliveredAt) : "",
           order.status,
           order.totalPieces,
+          itemDetail(order.items),
           order.deliveredAt
             ? round2(
                 (order.deliveredAt.getTime() - order.placedAt.getTime()) /
@@ -140,8 +166,8 @@ export async function GET(request: Request) {
           delivery.deliveryNumber,
           delivery.order.orderNumber,
           delivery.driver?.user.name ?? "",
-          delivery.scheduledAt.toISOString(),
-          delivery.deliveredAt?.toISOString() ?? "",
+          formatDateTime(delivery.scheduledAt),
+          delivery.deliveredAt ? formatDateTime(delivery.deliveredAt) : "",
           delivery.status,
           delivery.attemptCount,
           num(delivery.amountToCollect),
@@ -167,7 +193,7 @@ export async function GET(request: Request) {
       csv = toCsv(
         ["Date", "SKU", "Item", "Branch", "Type", "Quantity", "Balance", "Unit", "Reference", "By"],
         transactions.map((txn) => [
-          txn.createdAt.toISOString(),
+          formatDateTime(txn.createdAt),
           txn.item.sku,
           txn.item.name,
           txn.branch.name,
@@ -204,7 +230,7 @@ export async function GET(request: Request) {
         ["Payment", "Date", "Branch", "Order", "Customer", "Method", "Amount", "Received by"],
         payments.map((payment) => [
           payment.paymentNumber,
-          payment.paidAt.toISOString(),
+          formatDateTime(payment.paidAt),
           payment.branch.name,
           payment.order?.orderNumber ?? "",
           payment.order?.customerName ?? "",
@@ -231,7 +257,7 @@ export async function GET(request: Request) {
         orderBy: { placedAt: "asc" },
         include: {
           branch: { select: { name: true } },
-          items: { include: { service: { select: { name: true } } } },
+          items: ITEM_DETAIL,
         },
       });
       csv = toCsv(
@@ -242,6 +268,7 @@ export async function GET(request: Request) {
           "Customer",
           "Phone",
           "Services",
+          "Items (qty x rate = amount)",
           "Pieces",
           "Subtotal",
           "Discount",
@@ -253,11 +280,12 @@ export async function GET(request: Request) {
         ],
         orders.map((order) => [
           order.orderNumber,
-          order.placedAt.toISOString(),
+          formatDateTime(order.placedAt),
           order.branch.name,
           order.customerName,
           order.customerPhone,
           [...new Set(order.items.map((item) => item.service.name))].join(" | "),
+          itemDetail(order.items),
           order.totalPieces,
           num(order.subtotal),
           num(order.discountAmount),

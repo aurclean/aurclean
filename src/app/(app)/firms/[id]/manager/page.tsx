@@ -9,6 +9,7 @@ import { requirePermission } from "@/lib/session";
 import { describeCodeStatus, getCodeStatuses } from "@/lib/services/platform-firms";
 import { ResetAdminAccessCodeButton, RevokeAdminAccessButton } from "@/app/(app)/firms/firm-dialogs";
 import { AddFirmManagerDialog, ManagerStatusButton } from "@/app/(app)/firms/[id]/manager/manager-controls";
+import { formatDateTime } from "@/lib/dates";
 
 export const metadata = { title: "Firm Manager" };
 export const dynamic = "force-dynamic";
@@ -46,7 +47,7 @@ export default async function FirmManagerPage({ params }: { params: Promise<{ id
               <div className="min-w-0">
                 <p className="font-medium">{m.name} <StatusBadge status={m.status} /></p>
                 <p className="truncate text-xs text-muted-foreground">{m.email}{m.phone ? ` · ${m.phone}` : ""}</p>
-                <p className="text-xs text-muted-foreground">Last sign-in {m.lastLoginAt ? m.lastLoginAt.toLocaleString("en-GB") : "never"}</p>
+                <p className="text-xs text-muted-foreground">Last sign-in {m.lastLoginAt ? formatDateTime(m.lastLoginAt) : "never"}</p>
               </div>
               <p className="text-xs text-muted-foreground">{describeCodeStatus(statuses.get(m.id)!)}</p>
               <div className="flex flex-wrap gap-2">

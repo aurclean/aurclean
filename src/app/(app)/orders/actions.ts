@@ -22,7 +22,7 @@ import {
   type ActionResult,
 } from "@/lib/action-result";
 import { RATE_LIMITS, rateLimit } from "@/lib/rate-limit";
-import { computeTotals, formatCurrency, num, round2 } from "@/lib/money";
+import { computeTotals, formatCurrency, num } from "@/lib/money";
 import { nextRefundNumber } from "@/lib/sequence";
 import {
   createOrder,
@@ -117,6 +117,18 @@ export async function updateOrderAction(payload: unknown): Promise<ActionResult<
 
     if (["CANCELLED", "REFUNDED"].includes(existing.status)) {
       throw new BusinessRuleError("A cancelled order can no longer be edited");
+    }
+
+    // An address added later reaches the pickups that were booked without one.
+    if (input.addressLine) {
+      await prisma.pickup.updateMany({
+        where: {
+          orderId: input.orderId,
+          addressLine: null,
+          status: { notIn: ["PICKED_UP", "RECEIVED_AT_LAUNDRY", "CANCELLED"] },
+        },
+        data: { addressLine: input.addressLine, landmark: input.landmark ?? null },
+      });
     }
 
     await prisma.order.update({
@@ -490,48 +502,30 @@ export async function rewashOrderAction(
   });
 }
 
-/** Quote endpoint used by the order form to price lines as they are typed. */
+/**
+ * Looks up the rate and unit for each line of the basket, exactly as booking
+ * will. Amounts are worked out from these by the same helpers on both sides.
+ */
 export async function quoteOrderAction(payload: {
-  items: { serviceId: string; garmentTypeId: string; quantity: number; weightKg: number }[];
+  items: { serviceId: string; garmentTypeId: string }[];
   b2bAccountId?: string | null;
-  discountAmount: number;
-  gstRate: number;
-}): Promise<ActionResult<{
-  lines: { unitPrice: number; lineTotal: number; pricingMode: string }[];
-  subtotal: number;
-  discountAmount: number;
-  taxableAmount: number;
-  gstAmount: number;
-  totalAmount: number;
-}>> {
+}): Promise<ActionResult<{ unitPrice: number; unit: string }[]>> {
   return runAction(async () => {
-    await authorize([PERMISSIONS.ORDER_CREATE, PERMISSIONS.ORDER_UPDATE]);
+    const user = await authorize([PERMISSIONS.ORDER_CREATE, PERMISSIONS.ORDER_UPDATE]);
+    const firmId = requireFirmId(user);
     const { resolvePrice } = await import("@/lib/services/pricing");
 
-    const lines = await Promise.all(
-      payload.items.map(async (item) => {
-        const resolved = await resolvePrice({
+    return Promise.all(
+      payload.items.slice(0, 200).map(async (item) => {
+        const { unitPrice, unit } = await resolvePrice({
+          firmId,
           serviceId: item.serviceId,
           garmentTypeId: item.garmentTypeId,
-          quantity: item.quantity,
-          weightKg: item.weightKg,
+          quantity: 1,
           b2bAccountId: payload.b2bAccountId ?? null,
         });
-        return {
-          unitPrice: resolved.unitPrice,
-          lineTotal: resolved.lineTotal,
-          pricingMode: resolved.pricingMode as string,
-        };
+        return { unitPrice, unit };
       }),
     );
-
-    const subtotal = round2(lines.reduce((sum, line) => sum + line.lineTotal, 0));
-    const totals = computeTotals({
-      subtotal,
-      discountAmount: payload.discountAmount,
-      gstRate: payload.gstRate,
-    });
-
-    return { lines, ...totals };
   });
 }

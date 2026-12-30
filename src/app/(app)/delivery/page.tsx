@@ -42,7 +42,7 @@ interface PickupRow {
   orderNumber: string;
   contactName: string;
   contactPhone: string;
-  addressLine: string;
+  addressLine: string | null;
   scheduledAt: Date;
   status: string;
   driverId: string | null;
@@ -56,7 +56,7 @@ interface DeliveryRow {
   orderNumber: string;
   contactName: string;
   contactPhone: string;
-  addressLine: string;
+  addressLine: string | null;
   scheduledAt: Date;
   status: string;
   driverId: string | null;
@@ -117,7 +117,6 @@ export default async function DeliveryPage({
     pickups,
     deliveries,
     drivers,
-    readyOrders,
     todayPickups,
     todayDeliveries,
     pendingHandover,
@@ -151,24 +150,6 @@ export default async function DeliveryPage({
         },
       },
       include: { user: { select: { name: true } } },
-    }),
-    prisma.order.findMany({
-      where: {
-        firmId,
-        ...branchWhere,
-        status: "READY",
-        deliveries: { none: { status: { in: ["PENDING", "DRIVER_ASSIGNED", "OUT_FOR_DELIVERY"] } } },
-      },
-      orderBy: { readyAt: "asc" },
-      take: 100,
-      select: {
-        id: true,
-        orderNumber: true,
-        customerName: true,
-        customerPhone: true,
-        addressLine: true,
-        outstandingAmount: true,
-      },
     }),
     prisma.pickup.count({
       where: { branch: { firmId }, ...branchWhere, scheduledAt: { gte: today.from, lte: today.to } },
@@ -259,7 +240,7 @@ export default async function DeliveryPage({
       header: "Address",
       hideOnMobile: true,
       cell: (row) => (
-        <p className="max-w-56 truncate text-sm text-muted-foreground">{row.addressLine}</p>
+        <p className="max-w-56 truncate text-sm text-muted-foreground">{row.addressLine ?? "Address not provided"}</p>
       ),
     },
     {
@@ -335,7 +316,7 @@ export default async function DeliveryPage({
       header: "Address",
       hideOnMobile: true,
       cell: (row) => (
-        <p className="max-w-56 truncate text-sm text-muted-foreground">{row.addressLine}</p>
+        <p className="max-w-56 truncate text-sm text-muted-foreground">{row.addressLine ?? "Address not provided"}</p>
       ),
     },
     {
@@ -424,10 +405,6 @@ export default async function DeliveryPage({
         actions={
           canManage ? (
             <ScheduleDeliveryDialog
-              orders={readyOrders.map((order) => ({
-                ...order,
-                outstandingAmount: num(order.outstandingAmount),
-              }))}
               drivers={driverOptions}
             />
           ) : null

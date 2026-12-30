@@ -377,12 +377,6 @@ export class PDFDocumentBuilder {
       y += 12.8;
     }
 
-    const taxLine = this.company.gstin ? `GSTIN: ${this.company.gstin}` : "";
-    if (taxLine) {
-      this.text(taxLine, this.innerLeft, y, { size: 8.7, width: textWidth });
-      y += 12.8;
-    }
-
     const blockHeight = Math.max(y - startY - 3, 0);
     if (this.logo) {
       const boxTop = startY + Math.max(0, (blockHeight - logoBox.h) / 2);

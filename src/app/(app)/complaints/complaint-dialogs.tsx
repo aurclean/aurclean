@@ -155,7 +155,7 @@ export function NewComplaintDialog({
             <FormField label="Branch" required>
               <Select value={form.branchId} onValueChange={(branchId) => set({ branchId })}>
                 <SelectTrigger><SelectValue /></SelectTrigger>
-                <SelectContent>
+                <SelectContent searchable>
                   {branches.map((branch) => (
                     <SelectItem key={branch.value} value={branch.value}>
                       {branch.label}
@@ -173,7 +173,7 @@ export function NewComplaintDialog({
                 onValueChange={(assignedToId) => set({ assignedToId })}
               >
                 <SelectTrigger><SelectValue /></SelectTrigger>
-                <SelectContent>
+                <SelectContent searchable>
                   <SelectItem value="none">Unassigned</SelectItem>
                   {assignees.map((person) => (
                     <SelectItem key={person.id} value={person.id}>
@@ -330,7 +330,7 @@ export function ComplaintWorkflow({
               }
             >
               <SelectTrigger><SelectValue /></SelectTrigger>
-              <SelectContent>
+              <SelectContent searchable>
                 <SelectItem value="none">Unassigned</SelectItem>
                 {assignees.map((person) => (
                   <SelectItem key={person.id} value={person.id}>

@@ -271,7 +271,7 @@ export function OutgoingView({ rows, bankAccounts, canManage }: Props) {
                   <SelectTrigger>
                     <SelectValue placeholder="Select Bank Account" />
                   </SelectTrigger>
-                  <SelectContent>
+                  <SelectContent searchable>
                     {bankAccounts.map((b) => (
                       <SelectItem key={b.id} value={b.id}>
                         {b.bankName} ({b.accountName})

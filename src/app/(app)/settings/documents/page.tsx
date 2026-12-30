@@ -14,7 +14,7 @@ export default async function SettingsDocumentsPage() {
     <div className="space-y-6">
       <PageHeader
         title="Document & PDF Branding"
-        description="Customize headers, company profile, GSTIN, prefixes, terms & conditions, and footers for generated PDFs."
+        description="Customize headers, company profile, prefixes, terms & conditions, and footers for generated PDFs."
       />
       <DocumentSettingsView initialSettings={initialSettings} />
     </div>

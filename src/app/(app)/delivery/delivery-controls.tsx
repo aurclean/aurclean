@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useTransition } from "react";
+import { useRef, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { Truck, UserPlus } from "lucide-react";
 import { toast } from "sonner";
@@ -18,6 +18,7 @@ import {
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import {
+  RemoteSelect,
   Select,
   SelectContent,
   SelectItem,
@@ -32,6 +33,7 @@ import {
   completeDeliveryAction,
   createDeliveryAction,
   dispatchDeliveryAction,
+  searchReadyOrdersAction,
 } from "@/app/(app)/delivery/actions";
 
 export interface DriverOption {
@@ -78,7 +80,7 @@ export function AssignDriverControl({
       <SelectTrigger className="h-8 w-40 text-xs">
         <SelectValue placeholder="Assign driver" />
       </SelectTrigger>
-      <SelectContent>
+      <SelectContent searchable>
         <SelectItem value="none">Unassigned</SelectItem>
         {drivers.map((driver) => (
           <SelectItem key={driver.id} value={driver.id}>
@@ -314,29 +316,18 @@ export function CompleteDeliveryDialog({
   );
 }
 
-export function ScheduleDeliveryDialog({
-  orders,
-  drivers,
-}: {
-  orders: {
-    id: string;
-    orderNumber: string;
-    customerName: string;
-    customerPhone: string;
-    addressLine: string | null;
-    outstandingAmount: number;
-  }[];
-  drivers: DriverOption[];
-}) {
+type ReadyOrder = Extract<Awaited<ReturnType<typeof searchReadyOrdersAction>>, { ok: true }>["data"][number];
+
+export function ScheduleDeliveryDialog({ drivers }: { drivers: DriverOption[] }) {
   const router = useRouter();
   const [open, setOpen] = useState(false);
   const [isPending, startTransition] = useTransition();
-  const [orderId, setOrderId] = useState(orders[0]?.id ?? "");
+  const [order, setOrder] = useState<ReadyOrder | null>(null);
+  const [addressLine, setAddressLine] = useState("");
+  const found = useRef(new Map<string, ReadyOrder>());
   const [scheduledAt, setScheduledAt] = useState("");
   const [driverId, setDriverId] = useState("none");
   const [notes, setNotes] = useState("");
-
-  const order = orders.find((candidate) => candidate.id === orderId);
 
   return (
     <Dialog open={open} onOpenChange={setOpen}>
@@ -349,27 +340,36 @@ export function ScheduleDeliveryDialog({
         <DialogHeader>
           <DialogTitle>Schedule a delivery</DialogTitle>
           <DialogDescription>
-            Only orders that are ready for handover are listed.
+            Only orders that are ready for handover can be found here.
           </DialogDescription>
         </DialogHeader>
 
-        {orders.length === 0 ? (
-          <p className="py-6 text-center text-sm text-muted-foreground">
-            No orders are ready for delivery right now.
-          </p>
-        ) : (
           <div className="space-y-3">
             <FormField label="Order" required>
-              <Select value={orderId} onValueChange={setOrderId}>
-                <SelectTrigger><SelectValue /></SelectTrigger>
-                <SelectContent>
-                  {orders.map((option) => (
-                    <SelectItem key={option.id} value={option.id}>
-                      {option.orderNumber} · {option.customerName}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
+              <RemoteSelect
+                aria-label="Order"
+                value={order?.id ?? ""}
+                selected={order ? { value: order.id, label: `${order.orderNumber} · ${order.customerName}` } : null}
+                placeholder="Choose an order"
+                searchPlaceholder="Order number, name or phone…"
+                search={async (query) => {
+                  const result = await searchReadyOrdersAction(query);
+                  if (!result.ok) throw new Error(result.error);
+                  return result.data.map((row) => {
+                    found.current.set(row.id, row);
+                    return {
+                      value: row.id,
+                      label: `${row.orderNumber} · ${row.customerName}`,
+                      description: `${row.customerPhone} · ${row.addressLine ?? "Address not provided"}`,
+                    };
+                  });
+                }}
+                onSelect={(option) => {
+                  const picked = found.current.get(option.value) ?? null;
+                  setOrder(picked);
+                  setAddressLine(picked?.addressLine ?? "");
+                }}
+              />
             </FormField>
 
             <FormField label="Scheduled for" required>
@@ -383,7 +383,7 @@ export function ScheduleDeliveryDialog({
             <FormField label="Driver">
               <Select value={driverId} onValueChange={setDriverId}>
                 <SelectTrigger><SelectValue /></SelectTrigger>
-                <SelectContent>
+                <SelectContent searchable>
                   <SelectItem value="none">Assign later</SelectItem>
                   {drivers.map((driver) => (
                     <SelectItem key={driver.id} value={driver.id}>
@@ -400,9 +400,6 @@ export function ScheduleDeliveryDialog({
                 <p className="font-mono text-xs text-muted-foreground">
                   {order.customerPhone}
                 </p>
-                <p className="text-xs text-muted-foreground">
-                  {order.addressLine ?? "No address on file — add one on the order"}
-                </p>
                 <p className="mt-1 text-xs">
                   To collect:{" "}
                   <span className="font-semibold numeric">
@@ -412,11 +409,26 @@ export function ScheduleDeliveryDialog({
               </div>
             ) : null}
 
+            {order ? (
+              <FormField
+                label="Delivery address"
+                required
+                htmlFor="deliveryAddress"
+                hint={order.addressLine ? undefined : "Address not provided on this order — it will be saved to the order"}
+              >
+                <Textarea
+                  id="deliveryAddress"
+                  value={addressLine}
+                  onChange={(event) => setAddressLine(event.target.value)}
+                  placeholder="Flat / house, street, area"
+                />
+              </FormField>
+            ) : null}
+
             <FormField label="Notes">
               <Textarea value={notes} onChange={(event) => setNotes(event.target.value)} />
             </FormField>
           </div>
-        )}
 
         <DialogFooter>
           <Button variant="outline" onClick={() => setOpen(false)}>
@@ -424,7 +436,7 @@ export function ScheduleDeliveryDialog({
           </Button>
           <Button
             loading={isPending}
-            disabled={!order || !scheduledAt}
+            disabled={!order || !scheduledAt || addressLine.trim().length < 5}
             onClick={() =>
               startTransition(async () => {
                 if (!order) return;
@@ -433,7 +445,7 @@ export function ScheduleDeliveryDialog({
                   scheduledAt,
                   contactName: order.customerName,
                   contactPhone: order.customerPhone,
-                  addressLine: order.addressLine ?? "",
+                  addressLine,
                   driverId: driverId === "none" ? null : driverId,
                   isPartial: false,
                   notes,
@@ -441,6 +453,8 @@ export function ScheduleDeliveryDialog({
                 if (result.ok) {
                   toast.success(`${result.data.deliveryNumber} scheduled`);
                   setOpen(false);
+                  setOrder(null);
+                  setAddressLine("");
                   router.refresh();
                 } else {
                   toast.error(result.error);

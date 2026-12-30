@@ -8,7 +8,6 @@ import {
   optionalEmail,
   optionalPhone,
   optionalText,
-  percentSchema,
 } from "@/lib/validations/common";
 
 export const branchSchema = z.object({
@@ -46,7 +45,14 @@ export const serviceSchema = z.object({
     .transform((value) => value.toUpperCase()),
   name: z.string().trim().min(2, "Name is required").max(80),
   description: optionalText(300),
-  pricingMode: z.enum(["PER_PIECE", "PER_KG", "FLAT"]).default("PER_PIECE"),
+  /** A code from units.ts, or the firm's own label (kept as typed). */
+  unit: z
+    .string()
+    .trim()
+    .min(1, "Enter the unit")
+    .max(16, "Keep the unit to 16 characters")
+    .regex(/^[^<>{}\\]+$/, "Use letters, digits and simple punctuation")
+    .default("PCS"),
   basePrice: moneySchema,
   turnaroundHours: z.coerce.number().int().min(1).max(720).default(48),
   stages: z
@@ -113,7 +119,6 @@ export const notificationTemplateSchema = z.object({
 });
 
 export const settingSchema = z.object({
-  gstRate: percentSchema.default(18),
   appName: z.string().trim().min(1).max(80),
   defaultTurnaroundHours: z.coerce.number().int().min(1).max(720).default(48),
   lowStockAlerts: z.boolean().default(true),

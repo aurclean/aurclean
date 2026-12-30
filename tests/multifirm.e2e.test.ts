@@ -261,7 +261,7 @@ test("5. Seed per-firm business data (real DB) and check each firm sees only its
       data: {
         firmId: f.firmId, orderNumber: `ORD-${f.key.slice(0, 3)}-${RUN}`, branchId: f.branchId, customerId: customer.id, customerName: customer.name, customerPhone: customer.phone,
         expectedDeliveryAt: new Date(), subtotal: 100, totalAmount: 100, outstandingAmount: 100,
-        items: { create: [{ firmId: f.firmId, serviceId: svc.id, garmentTypeId: gt.id, quantity: 4, unitPrice: 25, lineTotal: 100 }] },
+        items: { create: [{ firmId: f.firmId, serviceId: svc.id, garmentTypeId: gt.id, quantity: 4, billedQuantity: 4, unitPrice: 25, lineTotal: 100 }] },
       },
     });
     const invoice = await prisma.invoice.create({

@@ -28,7 +28,7 @@ const SECTIONS: {
   {
     href: "/settings/documents",
     title: "Document & PDF Branding",
-    description: "Company details, GSTIN, prefixes, terms & PDF footers",
+    description: "Company details, prefixes, terms & PDF footers",
     icon: FileText,
     permission: PERMISSIONS.SETTINGS_MANAGE,
   },
@@ -119,7 +119,6 @@ export default async function SettingsPage() {
             <GeneralSettingsForm
               initial={{
                 appName: byKey.get("app_name") ?? "Aura Laundry",
-                gstRate: Number(byKey.get("gst_rate") ?? 18),
                 defaultTurnaroundHours: Number(
                   byKey.get("default_turnaround_hours") ?? 48,
                 ),

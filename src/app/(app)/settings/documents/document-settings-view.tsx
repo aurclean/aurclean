@@ -81,6 +81,7 @@ export function DocumentSettingsView({ initialSettings }: Props) {
                 placeholder="29AAAAA0000A1Z5"
                 className="mt-1"
               />
+              <p className="mt-1 text-xs text-muted-foreground">Kept on record. Not printed on customer bills.</p>
             </div>
           </div>
 

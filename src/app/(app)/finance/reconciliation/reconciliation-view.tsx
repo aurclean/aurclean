@@ -176,7 +176,7 @@ export function ReconciliationView({ reconciliations, bankAccounts, cashCurrentB
                   <SelectTrigger>
                     <SelectValue placeholder="Select Bank Account" />
                   </SelectTrigger>
-                  <SelectContent>
+                  <SelectContent searchable>
                     {bankAccounts.map((b) => (
                       <SelectItem key={b.id} value={b.id}>
                         {b.bankName} ({b.accountName})

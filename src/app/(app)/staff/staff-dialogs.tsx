@@ -149,7 +149,7 @@ export function NewStaffDialog({
           <FormField label="Role" required>
             <Select value={form.role} onValueChange={(role) => set({ role })}>
               <SelectTrigger><SelectValue /></SelectTrigger>
-              <SelectContent>
+              <SelectContent searchable>
                 {ROLES.filter((role) => assignableRoles.includes(role)).map((role) => (
                   <SelectItem key={role} value={role}>
                     {ROLE_LABELS[role]}
@@ -163,7 +163,7 @@ export function NewStaffDialog({
             <FormField label="Branch">
               <Select value={form.branchId} onValueChange={(branchId) => set({ branchId })}>
                 <SelectTrigger><SelectValue /></SelectTrigger>
-                <SelectContent>
+                <SelectContent searchable>
                   {branches.map((branch) => (
                     <SelectItem key={branch.value} value={branch.value}>
                       {branch.label}
@@ -200,7 +200,7 @@ export function NewStaffDialog({
             <FormField label="Shift">
               <Select value={form.shiftId} onValueChange={(shiftId) => set({ shiftId })}>
                 <SelectTrigger><SelectValue /></SelectTrigger>
-                <SelectContent>
+                <SelectContent searchable>
                   <SelectItem value="none">No fixed shift</SelectItem>
                   {shifts.map((shift) => (
                     <SelectItem key={shift.id} value={shift.id}>

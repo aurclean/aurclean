@@ -12,7 +12,7 @@ import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { formatCurrency } from "@/lib/money";
-import { formatDate } from "@/lib/dates";
+import { formatDate, todayInput, toInputDate } from "@/lib/dates";
 
 import { saveExpenseAction, deleteExpenseAction } from "./actions";
 import type { ExpenseRow } from "@/lib/services/expenses";
@@ -47,7 +47,7 @@ export function ExpensesView({ expenses, monthlyTotal, categoryTotals, canManage
   const [paidTo, setPaidTo] = useState<string>("");
   const [paymentMethod, setPaymentMethod] = useState<string>("CASH");
   const [reference, setReference] = useState<string>("");
-  const [expenseDate, setExpenseDate] = useState<string>(new Date().toISOString().slice(0, 10));
+  const [expenseDate, setExpenseDate] = useState<string>(todayInput());
 
   const [pending, startTransition] = useTransition();
 
@@ -59,7 +59,7 @@ export function ExpensesView({ expenses, monthlyTotal, categoryTotals, canManage
     setPaidTo("");
     setPaymentMethod("CASH");
     setReference("");
-    setExpenseDate(new Date().toISOString().slice(0, 10));
+    setExpenseDate(todayInput());
     setOpen(true);
   };
 
@@ -71,7 +71,7 @@ export function ExpensesView({ expenses, monthlyTotal, categoryTotals, canManage
     setPaidTo(item.paidTo || "");
     setPaymentMethod(item.paymentMethod);
     setReference(item.reference || "");
-    setExpenseDate(item.expenseDate.slice(0, 10));
+    setExpenseDate(toInputDate(item.expenseDate));
     setOpen(true);
   };
 
@@ -96,7 +96,7 @@ export function ExpensesView({ expenses, monthlyTotal, categoryTotals, canManage
         paidTo,
         paymentMethod,
         reference,
-        expenseDate: new Date(expenseDate),
+        expenseDate,
       });
 
       if (res.ok) {

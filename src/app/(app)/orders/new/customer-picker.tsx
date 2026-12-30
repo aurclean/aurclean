@@ -40,6 +40,7 @@ export function CustomerPicker({
   const [results, setResults] = useState<PickedCustomer[]>([]);
   const [open, setOpen] = useState(false);
   const [pending, startTransition] = useTransition();
+  const [active, setActive] = useState(0);
   const boxRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
@@ -52,6 +53,7 @@ export function CustomerPicker({
         const result = await findCustomersAction({ query });
         if (result.ok) {
           setResults(result.data);
+          setActive(0);
           setOpen(true);
         }
       });
@@ -66,6 +68,12 @@ export function CustomerPicker({
     document.addEventListener("mousedown", close);
     return () => document.removeEventListener("mousedown", close);
   }, []);
+
+  const pick = (customer: PickedCustomer) => {
+    onSelect(customer);
+    setOpen(false);
+    setQuery("");
+  };
 
   if (selected) {
     return (
@@ -85,6 +93,9 @@ export function CustomerPicker({
             ) : null}
           </p>
           <p className="font-mono text-xs text-muted-foreground">{selected.phone}</p>
+          <p className="text-xs text-muted-foreground">
+            {selected.addressLine ?? "Address not provided"}
+          </p>
         </div>
         <Button type="button" size="sm" variant="ghost" onClick={onClear}>
           <X /> Change
@@ -101,6 +112,26 @@ export function CustomerPicker({
           value={query}
           onChange={(event) => setQuery(event.target.value)}
           onFocus={() => results.length > 0 && setOpen(true)}
+          onKeyDown={(event) => {
+            if (event.key === "ArrowDown" && results.length > 0) {
+              event.preventDefault();
+              setOpen(true);
+              setActive((current) => Math.min(current + 1, results.length - 1));
+            } else if (event.key === "ArrowUp") {
+              event.preventDefault();
+              setActive((current) => Math.max(current - 1, 0));
+            } else if (event.key === "Enter") {
+              event.preventDefault();
+              if (open && results[active]) pick(results[active]);
+            } else if (event.key === "Escape") {
+              setOpen(false);
+            }
+          }}
+          role="combobox"
+          aria-expanded={open}
+          aria-controls="customer-results"
+          aria-activedescendant={open && results[active] ? `customer-${results[active].id}` : undefined}
+          autoComplete="off"
           placeholder="Search an existing customer by name or phone…"
           className="pl-9"
           aria-label="Search customers"
@@ -118,17 +149,21 @@ export function CustomerPicker({
               No match — fill the details below and a new customer is created on booking.
             </p>
           ) : (
-            <ul className="max-h-64 overflow-y-auto">
-              {results.map((customer) => (
-                <li key={customer.id}>
+            <ul id="customer-results" role="listbox" className="max-h-64 overflow-y-auto">
+              {results.map((customer, index) => (
+                <li
+                  key={customer.id}
+                  id={`customer-${customer.id}`}
+                  role="option"
+                  aria-selected={index === active}
+                  onMouseMove={() => setActive(index)}
+                  className={index === active ? "bg-accent" : undefined}
+                >
                   <button
                     type="button"
                     className="flex w-full items-center justify-between gap-3 px-3 py-2 text-left text-sm transition hover:bg-accent"
-                    onClick={() => {
-                      onSelect(customer);
-                      setOpen(false);
-                      setQuery("");
-                    }}
+                    tabIndex={-1}
+                    onClick={() => pick(customer)}
                   >
                     <span className="min-w-0">
                       <span className="block truncate font-medium">{customer.name}</span>

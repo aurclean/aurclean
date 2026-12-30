@@ -20,6 +20,7 @@ import {
 } from "@/app/(app)/settings/settings-dialogs";
 import { prisma } from "@/lib/prisma";
 import { formatCurrency, num } from "@/lib/money";
+import { unitLabel } from "@/lib/units";
 import { PERMISSIONS } from "@/lib/rbac";
 import { requireFirmId, requirePermission } from "@/lib/session";
 import { humanize } from "@/lib/utils";
@@ -125,7 +126,7 @@ export default async function CataloguePage() {
                         {formatCurrency(service.basePrice)}
                       </span>
                       <span className="text-xs text-muted-foreground">
-                        {humanize(service.pricingMode)} ·{" "}
+                        per {unitLabel(service.unit)} ·{" "}
                         {service.turnaroundHours}h
                       </span>
                     </div>
@@ -153,7 +154,7 @@ export default async function CataloguePage() {
                           code: service.code,
                           name: service.name,
                           description: service.description,
-                          pricingMode: service.pricingMode,
+                          unit: service.unit,
                           basePrice: num(service.basePrice),
                           turnaroundHours: service.turnaroundHours,
                           stages: service.stages as string[],

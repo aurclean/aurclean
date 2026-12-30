@@ -2,6 +2,7 @@ import "server-only";
 
 import { prisma } from "@/lib/prisma";
 import { requireFirmId, type SessionUser } from "@/lib/session";
+import { todayRange } from "@/lib/dates";
 
 /**
  * Everything a Field Manager can see. Every query is pinned to (a) the
@@ -23,8 +24,7 @@ export async function getFieldJobs(user: SessionUser, opts: { history?: boolean;
   const firmId = requireFirmId(user);
   const driverId = await ensureDriverProfile(user);
 
-  const end = new Date();
-  end.setHours(23, 59, 59, 999);
+  const end = todayRange().to;
   const when = opts.todayOnly ? { scheduledAt: { lte: end } } : {};
 
   const [pickups, deliveries] = await Promise.all([

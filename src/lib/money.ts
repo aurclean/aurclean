@@ -45,10 +45,21 @@ export function formatNumber(value: Decimalish, fractionDigits = 0): string {
   }).format(num(value));
 }
 
+/**
+ * Rate x quantity, exact to the paisa. Works in whole paise and thousandths of
+ * a unit so binary fractions never creep in; half a paisa rounds up.
+ */
+export function lineAmount(rate: number, quantity: number): number {
+  const paise = BigInt(Math.round(rate * 100));
+  const milli = BigInt(Math.round(quantity * 1000));
+  return Number((paise * milli + 500n) / 1000n) / 100;
+}
+
 export interface LineTotalsInput {
   subtotal: number;
   discountAmount: number;
-  gstRate: number;
+  /** Only ever non-zero for orders booked before GST was removed from billing. */
+  gstRate?: number;
 }
 
 export interface OrderTotals {
@@ -67,7 +78,7 @@ export interface OrderTotals {
 export function computeTotals({
   subtotal,
   discountAmount,
-  gstRate,
+  gstRate = 0,
 }: LineTotalsInput): OrderTotals {
   const safeSubtotal = round2(Math.max(0, subtotal));
   const safeDiscount = round2(Math.min(Math.max(0, discountAmount), safeSubtotal));
@@ -83,6 +94,15 @@ export function computeTotals({
     gstAmount,
     totalAmount,
   };
+}
+
+/**
+ * How a bill's final line is labelled. New orders carry no tax. Orders booked
+ * before that change have tax inside their total; bills no longer itemise it,
+ * so the label says so - otherwise subtotal and total would simply disagree.
+ */
+export function billTotalLabel(taxInTotal: Decimalish): string {
+  return num(taxInTotal) > 0 ? "Total (inclusive of all taxes)" : "Grand Total";
 }
 
 /** Split GST into CGST/SGST (intra-state) or IGST (inter-state). */

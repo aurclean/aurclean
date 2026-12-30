@@ -1,7 +1,16 @@
 import "server-only";
 import { prisma } from "@/lib/prisma";
 import { BusinessRuleError, NotFoundError } from "@/lib/action-result";
-import { computeTotals, derivePaymentStatus, num, round2, round3, splitGst } from "@/lib/money";
+import {
+  computeTotals,
+  derivePaymentStatus,
+  lineAmount,
+  num,
+  round2,
+  round3,
+  splitGst,
+} from "@/lib/money";
+import { piecesFor, quantityProblem, unitLabel, weightKgFor } from "@/lib/units";
 import { nextInvoiceNumber, nextOrderNumber, nextPaymentNumber, nextPickupNumber } from "@/lib/sequence";
 import { resolvePrice } from "@/lib/services/pricing";
 import { createGarments, type ActorContext, type GarmentSeed } from "@/lib/services/garments";
@@ -60,37 +69,44 @@ export async function createOrder(
   const priced = await Promise.all(
     input.items.map(async (item) => {
       const resolved = await resolvePrice({
+        firmId: actor.firmId,
         serviceId: item.serviceId,
         garmentTypeId: item.garmentTypeId,
         quantity: item.quantity,
-        weightKg: item.weightKg,
         b2bAccountId: input.b2bAccountId ?? null,
       });
+      const { unit, billedQuantity } = resolved;
+      const label = `${garmentTypeById.get(item.garmentTypeId)!.name} ${serviceById.get(item.serviceId)!.name}`;
 
-      const useOverride =
-        actor.canOverridePrice &&
-        item.unitPriceOverride !== null &&
-        item.unitPriceOverride !== undefined;
-
-      const unitPrice = useOverride ? round2(item.unitPriceOverride!) : resolved.unitPrice;
-      const billableUnits =
-        resolved.pricingMode === "PER_KG"
-          ? item.weightKg
-          : resolved.pricingMode === "FLAT"
-            ? 1
-            : item.quantity;
-
-      if (resolved.pricingMode === "PER_KG" && item.weightKg <= 0) {
+      if (item.unit && item.unit !== unit) {
         throw new BusinessRuleError(
-          `${serviceById.get(item.serviceId)?.name ?? "This service"} is charged by weight — enter the weight`,
+          `${label} is charged per ${unitLabel(unit)} here - check its quantity and try again`,
         );
       }
+      const problem = quantityProblem(unit, billedQuantity);
+      if (problem) throw new BusinessRuleError(`${label}: ${problem.toLowerCase()}`);
+
+      const override = item.unitPriceOverride;
+      const overridden =
+        override !== null && override !== undefined && round2(override) !== resolved.unitPrice;
+      if (overridden && !actor.canOverridePrice) {
+        throw new BusinessRuleError("You are not allowed to change rates");
+      }
+      const unitPrice = overridden ? round2(override) : resolved.unitPrice;
+
+      // One tag per physical piece: known for pcs/sets/dozens, asked for otherwise.
+      const pieces = piecesFor(unit, billedQuantity) ?? item.pieces ?? 1;
+      if (pieces > 5000) throw new BusinessRuleError(`${label}: that is too many pieces for one line`);
 
       return {
         ...item,
         pricingMode: resolved.pricingMode,
+        unit,
+        billedQuantity,
+        pieces,
+        weightKg: round3(weightKgFor(unit, billedQuantity)),
         unitPrice,
-        lineTotal: round2(unitPrice * billableUnits),
+        lineTotal: lineAmount(unitPrice, billedQuantity),
       };
     }),
   );
@@ -99,18 +115,17 @@ export async function createOrder(
   const totals = computeTotals({
     subtotal,
     discountAmount: input.discountAmount,
-    gstRate: input.gstRate,
   });
 
   if (input.advanceAmount > totals.totalAmount) {
     throw new BusinessRuleError("The advance cannot exceed the order total");
   }
 
-  const totalPieces = priced.reduce((sum, item) => sum + item.quantity, 0);
+  const totalPieces = priced.reduce((sum, item) => sum + item.pieces, 0);
   const totalWeightKg = round3(priced.reduce((sum, item) => sum + item.weightKg, 0));
 
   if (input.b2bAccountId) {
-    await assertCreditAvailable(input.b2bAccountId, totals.totalAmount - input.advanceAmount);
+    await assertCreditAvailable(input.b2bAccountId, actor.firmId, totals.totalAmount - input.advanceAmount);
   }
 
   const result = await prisma.$transaction(
@@ -174,7 +189,9 @@ export async function createOrder(
               firmId: actor.firmId,
               serviceId: item.serviceId,
               garmentTypeId: item.garmentTypeId,
-              quantity: item.quantity,
+              quantity: item.pieces,
+              unit: item.unit,
+              billedQuantity: item.billedQuantity,
               weightKg: item.weightKg,
               pricingMode: item.pricingMode,
               unitPrice: item.unitPrice,
@@ -220,12 +237,6 @@ export async function createOrder(
         actor,
       });
 
-      const branch = await tx.branch.findUnique({
-        where: { id: input.branchId },
-        select: { gstNumber: true, state: true, addressLine: true, city: true },
-      });
-
-      const gstSplit = splitGst(totals.gstAmount, false);
       const invoiceNumber = await nextInvoiceNumber(tx, actor.firmId);
 
       await tx.invoice.create({
@@ -245,9 +256,6 @@ export async function createOrder(
           discountAmount: totals.discountAmount,
           taxableAmount: totals.taxableAmount,
           gstRate: totals.gstRate,
-          cgstAmount: gstSplit.cgstAmount,
-          sgstAmount: gstSplit.sgstAmount,
-          igstAmount: gstSplit.igstAmount,
           totalAmount: totals.totalAmount,
           amountPaid: input.advanceAmount,
           amountDue: outstanding,
@@ -259,13 +267,9 @@ export async function createOrder(
               const garmentType = garmentTypeById.get(item.garmentTypeId)!;
               return {
                 orderId: order.id,
-                description: `${service.name} — ${garmentType.name}`,
-                quantity:
-                  item.pricingMode === "PER_KG"
-                    ? num(item.weightKg)
-                    : item.pricingMode === "FLAT"
-                      ? 1
-                      : item.quantity,
+                description: `${garmentType.name} ${service.name}`,
+                quantity: num(item.billedQuantity),
+                unit: item.unit,
                 unitPrice: num(item.unitPrice),
                 lineTotal: num(item.lineTotal),
               };
@@ -303,7 +307,7 @@ export async function createOrder(
             scheduledAt: input.pickupScheduledAt ?? new Date(),
             contactName: input.customerName,
             contactPhone: input.customerPhone,
-            addressLine: input.addressLine ?? "",
+            addressLine: input.addressLine ?? null,
             landmark: input.landmark ?? null,
           },
         });
@@ -350,9 +354,9 @@ export async function createOrder(
 }
 
 /** Blocks a credit order that would push a corporate account past its limit. */
-async function assertCreditAvailable(accountId: string, additional: number) {
-  const account = await prisma.b2BAccount.findUnique({
-    where: { id: accountId },
+async function assertCreditAvailable(accountId: string, firmId: string, additional: number) {
+  const account = await prisma.b2BAccount.findFirst({
+    where: { id: accountId, firmId },
     select: { creditLimit: true, outstandingBalance: true, businessName: true, isActive: true },
   });
 

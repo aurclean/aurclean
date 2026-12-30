@@ -7,7 +7,7 @@ type Row = {
   scheduledAt: Date;
   contactName: string;
   contactPhone: string;
-  addressLine: string;
+  addressLine: string | null;
   landmark: string | null;
   notes: string | null;
   failureReason: string | null;

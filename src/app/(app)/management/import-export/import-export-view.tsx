@@ -10,6 +10,7 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { todayInput } from "@/lib/dates";
 
 export function ImportExportView() {
   const [importFile, setImportFile] = useState<File | null>(null);
@@ -29,7 +30,7 @@ export function ImportExportView() {
     const url = URL.createObjectURL(blob);
     const a = document.createElement("a");
     a.href = url;
-    a.download = `${type.toLowerCase()}_export_${new Date().toISOString().slice(0, 10)}.csv`;
+    a.download = `${type.toLowerCase()}_export_${todayInput()}.csv`;
     a.click();
     URL.revokeObjectURL(url);
   };

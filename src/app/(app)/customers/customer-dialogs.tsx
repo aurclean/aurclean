@@ -137,7 +137,7 @@ export function NewCustomerDialog({
               <SelectTrigger>
                 <SelectValue />
               </SelectTrigger>
-              <SelectContent>
+              <SelectContent searchable>
                 {branches.map((branch) => (
                   <SelectItem key={branch.value} value={branch.value}>
                     {branch.label}

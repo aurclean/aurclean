@@ -39,6 +39,7 @@ import { cn } from "@/lib/utils";
 import { scanGarmentAction } from "./actions";
 import { batchScanGarmentAction, fetchBatchExpectedGarmentsAction } from "./batch-actions";
 import type { BatchScanItemResult, ExpectedGarment } from "@/lib/services/batch-scanning";
+import { formatTime } from "@/lib/dates";
 
 // Web Audio API Sound Synthesizer for instant audible feedback on shop floor
 function playAudioFeedback(type: "MATCHED" | "MISMATCH" | "DUPLICATE" | "UNKNOWN") {
@@ -572,7 +573,7 @@ export function BatchScanner() {
                       <Badge tone="danger" className="font-bold">✕ UNKNOWN</Badge>
                     )}
                     <span className="text-[11px] font-mono text-muted-foreground">
-                      {new Date(scan.scannedAt).toLocaleTimeString()}
+                      {formatTime(scan.scannedAt)}
                     </span>
                   </div>
                 </div>

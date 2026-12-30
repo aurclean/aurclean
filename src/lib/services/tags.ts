@@ -1,7 +1,8 @@
 import "server-only";
 import { prisma } from "@/lib/prisma";
 import { NotFoundError } from "@/lib/action-result";
-import { num } from "@/lib/money";
+import { billTotalLabel, num } from "@/lib/money";
+import { unitLabel } from "@/lib/units";
 import { buildBarcodeValue, buildOrderQrPayload } from "@/lib/codes";
 import { ORDER_STATUS_LABELS } from "@/lib/workflow";
 
@@ -16,7 +17,6 @@ export interface TagSheet {
   branchCode: string;
   branchPhone: string | null;
   branchAddress: string | null;
-  gstNumber: string | null;
   customerName: string;
   customerPhone: string;
   status: string;
@@ -31,15 +31,15 @@ export interface TagSheet {
     label: string;
     serviceName: string;
     garmentTypeName: string;
+    /** Quantity sold, in `unit`. */
     quantity: number;
-    weightKg: number;
+    unit: string;
     unitPrice: number;
     lineTotal: number;
   }>;
   subtotal: number;
   discountAmount: number;
-  gstRate: number;
-  gstAmount: number;
+  totalLabel: string;
   totalAmount: number;
   paidAmount: number;
   outstandingAmount: number;
@@ -78,7 +78,6 @@ export async function getTagSheet(orderId: string): Promise<TagSheet> {
             addressLine: true,
             city: true,
             pincode: true,
-            gstNumber: true,
           },
         },
         items: {
@@ -132,7 +131,6 @@ export async function getTagSheet(orderId: string): Promise<TagSheet> {
     branchCode: order.branch.code,
     branchPhone: order.branch.phone,
     branchAddress: branchAddress || null,
-    gstNumber: order.branch.gstNumber,
     customerName: order.customerName,
     customerPhone: order.customerPhone,
     status: order.status,
@@ -147,15 +145,14 @@ export async function getTagSheet(orderId: string): Promise<TagSheet> {
       label: `${item.garmentType.name} · ${item.service.name}`,
       serviceName: item.service.name,
       garmentTypeName: item.garmentType.name,
-      quantity: item.quantity,
-      weightKg: num(item.weightKg),
+      quantity: num(item.billedQuantity),
+      unit: unitLabel(item.unit),
       unitPrice: num(item.unitPrice),
       lineTotal: num(item.lineTotal),
     })),
     subtotal: num(order.subtotal),
     discountAmount: num(order.discountAmount),
-    gstRate: num(order.gstRate),
-    gstAmount: num(order.gstAmount),
+    totalLabel: billTotalLabel(order.gstAmount),
     totalAmount: num(order.totalAmount),
     paidAmount: num(order.paidAmount),
     outstandingAmount: num(order.outstandingAmount),

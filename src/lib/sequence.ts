@@ -1,6 +1,7 @@
 import "server-only";
 import { prisma } from "@/lib/prisma";
 import type { Prisma } from "@/generated/prisma/client";
+import { businessYear } from "@/lib/dates";
 
 type Db = Prisma.TransactionClient | typeof prisma;
 
@@ -171,7 +172,7 @@ export const nextReconciliationReference = (db?: Db) =>
   nextDocumentNumber("reconciliation", "REC", 6, db);
 
 export const nextChallanNumber = async (db: Db = prisma, firmId?: string): Promise<string> => {
-  const year = new Date().getFullYear();
+  const year = businessYear();
   const prefix = await firmDocumentPrefix(firmId, "challan_prefix", "DC", db);
   const value = await nextSequence(SEQUENCE_KEYS.DELIVERY_CHALLAN, db);
   return `${prefix}-${year}-${pad(value, 6)}`;

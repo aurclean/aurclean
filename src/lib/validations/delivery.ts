@@ -4,6 +4,7 @@ import {
   cuidSchema,
   dateSchema,
   moneySchema,
+  optionalDate,
   optionalText,
   phoneSchema,
 } from "@/lib/validations/common";
@@ -52,11 +53,7 @@ export const completeDeliverySchema = z.object({
     .enum(["CASH", "UPI", "CARD", "ONLINE", "BANK_TRANSFER", "OTHER"])
     .default("CASH"),
   failureReason: optionalText(300),
-  rescheduledFor: z
-    .union([z.coerce.date(), z.literal(""), z.null(), z.undefined()])
-    .transform((value) =>
-      value === "" || value === null || value === undefined ? null : value,
-    ),
+  rescheduledFor: optionalDate,
   notes: optionalText(300),
 });
 

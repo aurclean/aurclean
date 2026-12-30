@@ -22,6 +22,7 @@ import {
   type ActionResult,
 } from "@/lib/action-result";
 import { formatCurrency } from "@/lib/money";
+import { pricingModeFor, unitLabel } from "@/lib/units";
 import { nextExpenseNumber } from "@/lib/sequence";
 import { resendNotification } from "@/lib/services/notifications";
 import {
@@ -100,7 +101,8 @@ export async function saveServiceAction(
       code: input.code,
       name: input.name,
       description: input.description ?? null,
-      pricingMode: input.pricingMode,
+      unit: input.unit,
+      pricingMode: pricingModeFor(input.unit),
       basePrice: input.basePrice,
       turnaroundHours: input.turnaroundHours,
       stages: input.stages,
@@ -125,7 +127,7 @@ export async function saveServiceAction(
       action: input.id ? "SERVICE_UPDATED" : "SERVICE_CREATED",
       entity: "Service",
       entityId: service.id,
-      summary: `${service.code} — ${service.name} at ${formatCurrency(service.basePrice)}`,
+      summary: `${service.code} — ${service.name} at ${formatCurrency(service.basePrice)} per ${unitLabel(service.unit)}`,
     });
 
     revalidatePath("/settings/catalogue");
@@ -287,7 +289,6 @@ export async function saveSettingsAction(payload: unknown): Promise<ActionResult
     const input = settingSchema.parse(payload);
 
     const entries: { key: string; value: string; category: string }[] = [
-      { key: "gst_rate", value: String(input.gstRate), category: "billing" },
       { key: "app_name", value: input.appName, category: "general" },
       {
         key: "default_turnaround_hours",

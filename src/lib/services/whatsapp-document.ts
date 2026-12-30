@@ -20,6 +20,7 @@ import { getCompanyProfile } from "@/lib/pdf/pdf-builder";
 import type { WhatsAppMessageType } from "@/generated/prisma/client";
 
 import type { DocumentType } from "@/lib/pdf/types";
+import { formatDate } from "@/lib/dates";
 export type { DocumentType };
 
 export interface SendDocumentWhatsAppParams {
@@ -84,7 +85,7 @@ export async function sendDocumentToWhatsApp(params: SendDocumentWhatsAppParams)
       customerId = invoice.customerId;
       orderId = invoice.orderId;
       messageType = "INVOICE";
-      defaultCaption = `Hello ${invoice.billToName || 'Valued Customer'},\n\nThank you for choosing ${businessName}.\nPlease find your Tax Invoice #${invoice.invoiceNumber} attached.\n\nTotal: ₹${Number(invoice.totalAmount)}\nBalance Due: ₹${Number(invoice.amountDue)}\n\nThank you,\n${businessName}`;
+      defaultCaption = `Hello ${invoice.billToName || 'Valued Customer'},\n\nThank you for choosing ${businessName}.\nPlease find your bill #${invoice.invoiceNumber} attached.\n\nTotal: ₹${Number(invoice.totalAmount)}\nBalance Due: ₹${Number(invoice.amountDue)}\n\nThank you,\n${businessName}`;
       break;
     }
 
@@ -149,7 +150,7 @@ export async function sendDocumentToWhatsApp(params: SendDocumentWhatsAppParams)
       customerId = order.customerId;
       orderId = order.id;
       messageType = "ORDER_CREATED";
-      defaultCaption = `Hello ${order.customerName},\n\nOrder Summary for Order #${order.orderNumber} is attached.\nTotal Amount: ₹${Number(order.totalAmount)}\nExpected Delivery: ${new Date(order.expectedDeliveryAt).toLocaleDateString()}\n\nThank you,\n${businessName}`;
+      defaultCaption = `Hello ${order.customerName},\n\nOrder Summary for Order #${order.orderNumber} is attached.\nTotal Amount: ₹${Number(order.totalAmount)}\nExpected Delivery: ${formatDate(order.expectedDeliveryAt)}\n\nThank you,\n${businessName}`;
       break;
     }
 

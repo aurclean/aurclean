@@ -6,6 +6,7 @@ import { recordAudit } from "@/lib/audit";
 import { recalcOrderPayments } from "@/lib/services/orders";
 import { AuthorizationError } from "@/lib/session";
 import type { ChallanStatus, PaymentStatus, Prisma } from "@/generated/prisma/client";
+import { endOfBusinessDay, parseBusinessDate, startOfBusinessDay, todayRange } from "@/lib/dates";
 
 export interface CreateDeliveryChallanParams {
   orderId: string;
@@ -232,12 +233,10 @@ export async function getDeliveryChallans(params: GetDeliveryChallansParams) {
 
   if (dateFrom || dateTo) {
     where.challanDate = {};
-    if (dateFrom) where.challanDate.gte = new Date(dateFrom);
-    if (dateTo) {
-      const end = new Date(dateTo);
-      end.setHours(23, 59, 59, 999);
-      where.challanDate.lte = end;
-    }
+    const from = parseBusinessDate(dateFrom);
+    const to = parseBusinessDate(dateTo);
+    if (from) where.challanDate.gte = startOfBusinessDay(from);
+    if (to) where.challanDate.lte = endOfBusinessDay(to);
   }
 
   if (search && search.trim()) {
@@ -543,11 +542,7 @@ export async function cancelDeliveryChallan(id: string, reason: string, userId: 
 export async function getChallanStats(firmId: string, branchId?: string) {
   const where: Prisma.DeliveryChallanWhereInput = { firmId, ...(branchId ? { branchId } : {}) };
 
-  const todayStart = new Date();
-  todayStart.setHours(0, 0, 0, 0);
-
-  const todayEnd = new Date();
-  todayEnd.setHours(23, 59, 59, 999);
+  const { from: todayStart, to: todayEnd } = todayRange();
 
   const [todaysChallans, pendingDelivery, partiallyDelivered, deliveredToday] = await Promise.all([
     prisma.deliveryChallan.count({

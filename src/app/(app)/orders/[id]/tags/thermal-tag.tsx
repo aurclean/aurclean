@@ -109,7 +109,7 @@ export function OrderTag({ sheet, widthMm, reprint = false }: TagProps) {
       {sheet.items.map((item) => (
         <div className="thermal-row" key={item.id}>
           <span style={{ maxWidth: `${inner * 0.62}mm` }}>
-            {item.quantity}× {item.label}
+            {item.quantity} {item.unit} · {item.label}
           </span>
           <span>{formatCurrency(item.lineTotal)}</span>
         </div>

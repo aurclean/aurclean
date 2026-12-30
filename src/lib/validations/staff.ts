@@ -2,7 +2,7 @@ import { z } from "zod";
 
 import {
   cuidSchema,
-  dateSchema,
+  calendarDateSchema,
   moneySchema,
   optionalCuid,
   optionalDate,
@@ -60,7 +60,7 @@ export const permissionOverrideSchema = z.object({
 
 export const attendanceSchema = z.object({
   userId: cuidSchema,
-  date: dateSchema,
+  date: calendarDateSchema,
   status: z.enum(["PRESENT", "ABSENT", "HALF_DAY", "LEAVE", "WEEKLY_OFF", "HOLIDAY"]),
   checkIn: optionalText(5),
   checkOut: optionalText(5),
@@ -70,8 +70,8 @@ export const attendanceSchema = z.object({
 export const leaveSchema = z.object({
   userId: cuidSchema,
   type: z.enum(["CASUAL", "SICK", "EARNED", "UNPAID", "MATERNITY"]),
-  fromDate: dateSchema,
-  toDate: dateSchema,
+  fromDate: calendarDateSchema,
+  toDate: calendarDateSchema,
   reason: optionalText(500),
 });
 

@@ -33,6 +33,7 @@ import {
   regenerateAccessCodeSchema,
   updateStaffSchema,
 } from "@/lib/validations/staff";
+import { formatDate, timeOnDay } from "@/lib/dates";
 
 /**
  * A Firm Manager creates and manages Field Manager and QC accounts only —
@@ -395,16 +396,13 @@ export async function markAttendanceAction(payload: unknown): Promise<ActionResu
     assertBranchAccess(user, staff.branchId);
     assertFirmAccess(user, staff.firmId);
 
-    const date = new Date(input.date);
-    date.setHours(0, 0, 0, 0);
+    const date = input.date;
 
     const withTime = (time: string | null | undefined) => {
       if (!time) return null;
       const [hours, minutes] = time.split(":").map(Number);
       if (Number.isNaN(hours)) return null;
-      const stamp = new Date(date);
-      stamp.setHours(hours, minutes || 0, 0, 0);
-      return stamp;
+      return timeOnDay(date, hours, minutes || 0);
     };
 
     await prisma.attendance.upsert({
@@ -432,7 +430,7 @@ export async function markAttendanceAction(payload: unknown): Promise<ActionResu
       action: "ATTENDANCE_RECORDED",
       entity: "Attendance",
       entityId: staff.id,
-      summary: `${staff.name} marked ${input.status.toLowerCase()} on ${date.toDateString()}`,
+      summary: `${staff.name} marked ${input.status.toLowerCase()} on ${formatDate(date)}`,
     });
 
     revalidatePath("/staff");

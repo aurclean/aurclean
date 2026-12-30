@@ -23,6 +23,7 @@ import type {
 import { PERMISSIONS, PERMISSION_DESCRIPTIONS, ROLE_PERMISSIONS } from "../src/lib/rbac";
 import { DEFAULT_NOTIFICATION_BODIES } from "../src/lib/notification-templates";
 import { categoryForTypeCode, categoryPrefix } from "../src/lib/garment-categories";
+import { lineAmount } from "../src/lib/money";
 
 const connectionString = process.env.DATABASE_URL;
 if (!connectionString) throw new Error("DATABASE_URL is not set");
@@ -216,7 +217,6 @@ async function seedPermissions() {
 async function seedSettings() {
   const settings = [
     { key: "app_name", value: "Aura Laundry", category: "general" },
-    { key: "gst_rate", value: "18", category: "billing" },
     { key: "default_turnaround_hours", value: "48", category: "operations" },
     { key: "low_stock_alerts", value: "true", category: "inventory" },
   ];
@@ -548,6 +548,7 @@ async function seedCatalogue() {
       code: "WASH-FOLD",
       name: "Wash & Fold",
       pricingMode: "PER_KG" as const,
+      unit: "KG",
       basePrice: 90,
       turnaroundHours: 48,
       stages: ["WASHING", "DRYING", "PACKING"] as ProcessingStage[],
@@ -557,6 +558,7 @@ async function seedCatalogue() {
       code: "WASH-IRON",
       name: "Wash & Iron",
       pricingMode: "PER_PIECE" as const,
+      unit: "PCS",
       basePrice: 35,
       turnaroundHours: 48,
       stages: ["WASHING", "DRYING", "IRONING", "PACKING"] as ProcessingStage[],
@@ -566,6 +568,7 @@ async function seedCatalogue() {
       code: "DRY-CLEAN",
       name: "Dry Cleaning",
       pricingMode: "PER_PIECE" as const,
+      unit: "PCS",
       basePrice: 120,
       turnaroundHours: 72,
       stages: ["WASHING", "DRYING", "IRONING", "PACKING"] as ProcessingStage[],
@@ -575,6 +578,7 @@ async function seedCatalogue() {
       code: "IRON-ONLY",
       name: "Steam Ironing",
       pricingMode: "PER_PIECE" as const,
+      unit: "PCS",
       basePrice: 15,
       turnaroundHours: 24,
       stages: ["IRONING", "PACKING"] as ProcessingStage[],
@@ -584,6 +588,7 @@ async function seedCatalogue() {
       code: "PREMIUM",
       name: "Premium Care",
       pricingMode: "PER_PIECE" as const,
+      unit: "PCS",
       basePrice: 220,
       turnaroundHours: 96,
       // Premium is the one route that still runs a formal QC step.
@@ -1227,7 +1232,7 @@ interface OrderPlan {
 
 async function seedOrders(context: {
   branches: { id: string; code: string }[];
-  services: { id: string; code: string; pricingMode: string; basePrice: unknown; stages: string[]; turnaroundHours: number }[];
+  services: { id: string; code: string; name: string; pricingMode: string; basePrice: unknown; stages: string[]; turnaroundHours: number }[];
   garmentTypes: { id: string; code: string; name: string }[];
   users: SeededUser[];
   b2bAccounts: { id: string; code: string; businessName: string; phone: string }[];
@@ -1397,15 +1402,16 @@ async function seedOrders(context: {
         quantity,
         weightKg,
         unitPrice,
-        lineTotal: round2(unitPrice * billable),
+        unit: service.pricingMode === "PER_KG" ? "KG" : "PCS",
+        billable,
+        lineTotal: lineAmount(unitPrice, billable),
       };
     });
 
     const subtotal = round2(lines.reduce((sum, line) => sum + line.lineTotal, 0));
     const discountAmount = random() < 0.2 ? round2(subtotal * 0.1) : 0;
     const taxableAmount = round2(subtotal - discountAmount);
-    const gstAmount = round2(taxableAmount * 0.18);
-    const totalAmount = round2(taxableAmount + gstAmount);
+    const totalAmount = taxableAmount;
     const totalPieces = lines.reduce((sum, line) => sum + line.quantity, 0);
     const totalWeightKg = round2(lines.reduce((sum, line) => sum + line.weightKg, 0));
 
@@ -1481,8 +1487,6 @@ async function seedOrders(context: {
         discountAmount,
         discountReason: discountAmount > 0 ? "Loyalty discount" : null,
         taxableAmount,
-        gstRate: 18,
-        gstAmount,
         totalAmount,
         paidAmount: paid,
         outstandingAmount: outstanding,
@@ -1499,6 +1503,8 @@ async function seedOrders(context: {
             garmentTypeId: line.garmentType.id,
             quantity: line.quantity,
             weightKg: line.weightKg,
+            unit: line.unit,
+            billedQuantity: line.billable,
             pricingMode: line.service.pricingMode as never,
             unitPrice: line.unitPrice,
             lineTotal: line.lineTotal,
@@ -1539,9 +1545,6 @@ async function seedOrders(context: {
         subtotal,
         discountAmount,
         taxableAmount,
-        gstRate: 18,
-        cgstAmount: round2(gstAmount / 2),
-        sgstAmount: round2(gstAmount - round2(gstAmount / 2)),
         totalAmount,
         amountPaid: paid,
         amountDue: outstanding,
@@ -1551,11 +1554,9 @@ async function seedOrders(context: {
         lines: {
           create: order.items.map((item, index) => ({
             orderId: order.id,
-            description: `${lines[index].service.code} — ${lines[index].garmentType.name}`,
-            quantity:
-              lines[index].service.pricingMode === "PER_KG"
-                ? lines[index].weightKg
-                : item.quantity,
+            description: `${lines[index].garmentType.name} ${lines[index].service.name}`,
+            unit: lines[index].unit,
+            quantity: lines[index].billable,
             unitPrice: lines[index].unitPrice,
             lineTotal: lines[index].lineTotal,
           })),
@@ -2216,6 +2217,7 @@ async function main() {
     services: catalogue.services.map((service) => ({
       id: service.id,
       code: service.code,
+      name: service.name,
       pricingMode: service.pricingMode,
       basePrice: service.basePrice,
       stages: service.stages as string[],

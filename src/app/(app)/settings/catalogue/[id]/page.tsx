@@ -12,11 +12,11 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { prisma } from "@/lib/prisma";
 import { formatCurrency, num } from "@/lib/money";
+import { formatQuantity, unitLabel } from "@/lib/units";
 import { formatDate } from "@/lib/dates";
 import { PERMISSIONS } from "@/lib/rbac";
 import { hasPermission, requireFirmId, requirePermission } from "@/lib/session";
 import { STAGE_LABELS } from "@/lib/workflow";
-import { humanize } from "@/lib/utils";
 
 export const metadata = { title: "Service" };
 
@@ -51,7 +51,8 @@ export default async function ServiceDetailPage({
       take: 12,
       select: {
         id: true,
-        quantity: true,
+        unit: true,
+        billedQuantity: true,
         lineTotal: true,
         garmentType: { select: { name: true } },
         order: {
@@ -96,7 +97,7 @@ export default async function ServiceDetailPage({
     <div className="space-y-5">
       <PageHeader
         title={service.name}
-        description={`${service.code} · ${humanize(service.pricingMode)} · ${service.turnaroundHours}h turnaround`}
+        description={`${service.code} · per ${unitLabel(service.unit)} · ${service.turnaroundHours}h turnaround`}
         actions={
           <>
             <Button asChild variant="outline" size="icon" aria-label="Back to catalogue">
@@ -188,7 +189,7 @@ export default async function ServiceDetailPage({
                   <span className="min-w-0">
                     <span className="font-mono font-medium">{line.order.orderNumber}</span>
                     <span className="ml-2 text-muted-foreground">
-                      {line.quantity}× {line.garmentType.name} · {line.order.customerName}
+                      {formatQuantity(num(line.billedQuantity))} {unitLabel(line.unit)} {line.garmentType.name} · {line.order.customerName}
                     </span>
                   </span>
                   <span className="flex items-center gap-2">

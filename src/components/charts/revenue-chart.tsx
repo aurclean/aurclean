@@ -18,7 +18,7 @@ import {
   TooltipCard,
 } from "@/components/charts/chart-primitives";
 import { formatCompactCurrency, formatCurrency } from "@/lib/money";
-import { formatDate } from "@/lib/dates";
+import { formatDate, formatDayMonth } from "@/lib/dates";
 
 export interface SeriesPoint {
   date: string;
@@ -64,11 +64,7 @@ export function RevenueChart({ data }: { data: SeriesPoint[] }) {
             <XAxis
               dataKey="date"
               {...AXIS_PROPS}
-              tickFormatter={(value: string) =>
-                new Date(value).toLocaleDateString("en-IN", {
-                  day: "numeric",
-                  month: "short",
-                })
+              tickFormatter={(value: string) => formatDayMonth(value)
               }
               minTickGap={24}
             />
@@ -141,11 +137,7 @@ export function OrderVolumeChart({ data }: { data: SeriesPoint[] }) {
             <XAxis
               dataKey="date"
               {...AXIS_PROPS}
-              tickFormatter={(value: string) =>
-                new Date(value).toLocaleDateString("en-IN", {
-                  day: "numeric",
-                  month: "short",
-                })
+              tickFormatter={(value: string) => formatDayMonth(value)
               }
               minTickGap={24}
             />

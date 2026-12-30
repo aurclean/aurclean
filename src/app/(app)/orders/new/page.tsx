@@ -6,6 +6,7 @@ import { PageHeader } from "@/components/shared/page-header";
 import { EmptyState } from "@/components/shared/empty-state";
 import { OrderForm } from "@/app/(app)/orders/new/order-form";
 import { prisma } from "@/lib/prisma";
+import { addBusinessDays, addHours, toInputDateTime } from "@/lib/dates";
 import { num } from "@/lib/money";
 import { PERMISSIONS } from "@/lib/rbac";
 import { assertBranchAccess, hasPermission, requireFirmId, requirePermission } from "@/lib/session";
@@ -22,14 +23,15 @@ export default async function NewOrderPage({
   const firmId = requireFirmId(user);
   const { customer: customerId } = await searchParams;
 
-  const [services, garmentTypes, branches, b2bAccounts, gstSetting] = await Promise.all([
+  const [services, garmentTypes, branches, b2bAccounts, serviceRates, frequent] = await Promise.all([
     prisma.service.findMany({
       where: { firmId, isActive: true },
       orderBy: { name: "asc" },
       select: {
         id: true,
         name: true,
-        pricingMode: true,
+        code: true,
+        unit: true,
         basePrice: true,
         turnaroundHours: true,
       },
@@ -37,7 +39,7 @@ export default async function NewOrderPage({
     prisma.garmentType.findMany({
       where: { firmId, isActive: true },
       orderBy: [{ category: "asc" }, { name: "asc" }],
-      select: { id: true, name: true, category: true },
+      select: { id: true, name: true, code: true, category: true },
     }),
     prisma.branch.findMany({
       where: {
@@ -53,13 +55,25 @@ export default async function NewOrderPage({
       orderBy: { businessName: "asc" },
       select: { id: true, businessName: true, code: true },
     }),
-    prisma.setting.findUnique({ where: { firmId_key: { firmId, key: "gst_rate" } } }),
+    prisma.serviceRate.findMany({
+      where: { service: { firmId, isActive: true } },
+      select: { serviceId: true, garmentTypeId: true, price: true },
+    }),
+    // What this firm has actually been selling, so the usual items come first.
+    prisma.orderItem.groupBy({
+      by: ["serviceId", "garmentTypeId"],
+      where: { firmId, createdAt: { gte: addBusinessDays(new Date(), -90) } },
+      _count: { _all: true },
+      orderBy: { _count: { id: "desc" } },
+      take: 24,
+    }),
   ]);
 
   // Arriving from a customer profile pre-fills the booking with their details.
   const initialCustomer = customerId
-    ? await prisma.customer.findUnique({
-        where: { id: customerId },
+    ? await prisma.customer.findFirst({
+        // Firm-scoped: another firm's customer id in the URL finds nothing.
+        where: { id: customerId, firmId },
         select: {
           id: true,
           branchId: true,
@@ -123,11 +137,16 @@ export default async function NewOrderPage({
           basePrice: num(service.basePrice),
         }))}
         garmentTypes={garmentTypes}
+        rates={Object.fromEntries(
+          serviceRates.map((rate) => [`${rate.serviceId}:${rate.garmentTypeId}`, num(rate.price)]),
+        )}
+        frequent={frequent.map((row) => `${row.serviceId}:${row.garmentTypeId}`)}
         branches={branches}
         b2bAccounts={b2bAccounts}
         defaultBranchId={initialCustomer?.branchId ?? user.branchId ?? branches[0]?.id ?? null}
         canDiscount={hasPermission(user, PERMISSIONS.ORDER_APPLY_DISCOUNT)}
-        defaultGstRate={Number(gstSetting?.value ?? 18)}
+        canEditRate={hasPermission(user, PERMISSIONS.ORDER_OVERRIDE_PRICE)}
+        defaultDueAt={toInputDateTime(addHours(new Date(), Math.max(...services.map((s) => s.turnaroundHours))))}
       />
     </div>
   );

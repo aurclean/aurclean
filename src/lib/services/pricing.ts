@@ -1,18 +1,25 @@
 import "server-only";
 import { prisma } from "@/lib/prisma";
-import { num, round2 } from "@/lib/money";
+import { BusinessRuleError } from "@/lib/action-result";
+import { lineAmount, num } from "@/lib/money";
+import { FLAT_UNIT, pricingModeFor } from "@/lib/units";
 import type { PricingMode } from "@/generated/prisma/enums";
 
 export interface PriceRequest {
+  /** The caller's own firm: another firm's service or rate card is never priced. */
+  firmId: string;
   serviceId: string;
   garmentTypeId: string;
+  /** In the service's own unit. */
   quantity: number;
-  weightKg: number;
   b2bAccountId?: string | null;
 }
 
 export interface ResolvedPrice {
   pricingMode: PricingMode;
+  unit: string;
+  /** The quantity the rate is multiplied by (always 1 for a flat charge). */
+  billedQuantity: number;
   unitPrice: number;
   lineTotal: number;
   source: "B2B_RATE_CARD" | "SERVICE_RATE" | "SERVICE_BASE";
@@ -23,18 +30,28 @@ export interface ResolvedPrice {
  *   1. an active B2B rate card on the customer's contract
  *   2. the service × garment-type rate
  *   3. the service's base price
- * Weight-based services bill on kilograms, everything else on pieces.
+ * The line total is always rate x quantity, in whichever unit the service is
+ * sold in. A corporate rate card may switch a service between pieces and kilos.
  */
 export async function resolvePrice(input: PriceRequest): Promise<ResolvedPrice> {
-  const service = await prisma.service.findUnique({
-    where: { id: input.serviceId },
-    select: { id: true, pricingMode: true, basePrice: true, isActive: true },
+  const service = await prisma.service.findFirst({
+    where: { id: input.serviceId, firmId: input.firmId },
+    select: { id: true, unit: true, basePrice: true },
   });
 
-  if (!service) throw new Error("Service not found");
+  if (!service) throw new BusinessRuleError("One of the selected services no longer exists");
 
-  const quantityFor = (mode: PricingMode) =>
-    mode === "PER_KG" ? input.weightKg : mode === "FLAT" ? 1 : input.quantity;
+  const priced = (unit: string, unitPrice: number, source: ResolvedPrice["source"]): ResolvedPrice => {
+    const billedQuantity = unit === FLAT_UNIT ? 1 : input.quantity;
+    return {
+      pricingMode: pricingModeFor(unit),
+      unit,
+      billedQuantity,
+      unitPrice,
+      lineTotal: lineAmount(unitPrice, billedQuantity),
+      source,
+    };
+  };
 
   if (input.b2bAccountId) {
     const now = new Date();
@@ -43,6 +60,7 @@ export async function resolvePrice(input: PriceRequest): Promise<ResolvedPrice> 
         serviceId: input.serviceId,
         contract: {
           accountId: input.b2bAccountId,
+          account: { firmId: input.firmId },
           status: "ACTIVE",
           startDate: { lte: now },
           OR: [{ endDate: null }, { endDate: { gte: now } }],
@@ -63,14 +81,15 @@ export async function resolvePrice(input: PriceRequest): Promise<ResolvedPrice> 
     });
 
     if (rateCard) {
-      const mode = rateCard.pricingMode;
-      const unitPrice = num(rateCard.rate);
-      return {
-        pricingMode: mode,
-        unitPrice,
-        lineTotal: round2(unitPrice * quantityFor(mode)),
-        source: "B2B_RATE_CARD",
-      };
+      const unit =
+        rateCard.pricingMode === "PER_KG"
+          ? "KG"
+          : rateCard.pricingMode === "FLAT"
+            ? FLAT_UNIT
+            : service.unit === "KG" || service.unit === FLAT_UNIT
+              ? "PCS"
+              : service.unit;
+      return priced(unit, num(rateCard.rate), "B2B_RATE_CARD");
     }
   }
 
@@ -83,25 +102,9 @@ export async function resolvePrice(input: PriceRequest): Promise<ResolvedPrice> 
     },
   });
 
-  const mode = service.pricingMode;
-
-  if (serviceRate) {
-    const unitPrice = num(serviceRate.price);
-    return {
-      pricingMode: mode,
-      unitPrice,
-      lineTotal: round2(unitPrice * quantityFor(mode)),
-      source: "SERVICE_RATE",
-    };
-  }
-
-  const unitPrice = num(service.basePrice);
-  return {
-    pricingMode: mode,
-    unitPrice,
-    lineTotal: round2(unitPrice * quantityFor(mode)),
-    source: "SERVICE_BASE",
-  };
+  return serviceRate
+    ? priced(service.unit, num(serviceRate.price), "SERVICE_RATE")
+    : priced(service.unit, num(service.basePrice), "SERVICE_BASE");
 }
 
 /** Batch price resolution for a whole order form. */

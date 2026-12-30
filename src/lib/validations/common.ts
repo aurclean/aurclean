@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { calendarDate, parseBusinessDate } from "@/lib/dates";
 
 export const cuidSchema = z.string().min(1, "Required");
 
@@ -68,11 +69,35 @@ export const percentSchema = z.coerce
   .min(0, "Cannot be negative")
   .max(100, "Cannot exceed 100");
 
-export const dateSchema = z.coerce.date({ message: "Enter a valid date" });
+/** A date or date-time from a form, read as shop time (see parseBusinessDate). */
+export const dateSchema = z
+  .union([z.string(), z.date()], { message: "Enter a valid date" })
+  .transform((value, ctx) => {
+    const date = parseBusinessDate(value);
+    if (date) return date;
+    ctx.addIssue({ code: "custom", message: "Enter a valid date" });
+    return z.NEVER;
+  });
+
+/** A whole calendar day, for database DATE columns (attendance, leave). */
+export const calendarDateSchema = z
+  .union([z.string(), z.date()], { message: "Enter a valid date" })
+  .transform((value, ctx) => {
+    const date = calendarDate(value);
+    if (date) return date;
+    ctx.addIssue({ code: "custom", message: "Enter a valid date" });
+    return z.NEVER;
+  });
 
 export const optionalDate = z
-  .union([z.coerce.date(), z.literal(""), z.null(), z.undefined()])
-  .transform((value) => (value === "" || value === null || value === undefined ? null : value))
+  .union([z.string(), z.date(), z.null(), z.undefined()])
+  .transform((value, ctx) => {
+    if (value === "" || value === null || value === undefined) return null;
+    const date = parseBusinessDate(value);
+    if (date) return date;
+    ctx.addIssue({ code: "custom", message: "Enter a valid date" });
+    return z.NEVER;
+  })
   // A missing key (e.g. the staff form never sends a joining date) must be accepted.
   .optional();
 

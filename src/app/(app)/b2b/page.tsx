@@ -21,6 +21,7 @@ import {
   type SearchParams,
 } from "@/lib/queries/filters";
 import type { Prisma } from "@/generated/prisma/client";
+import { businessMonthRange } from "@/lib/dates";
 
 export const metadata = { title: "B2B & Corporate" };
 
@@ -92,7 +93,7 @@ export default async function B2BPage({
         b2bAccountId: { not: null },
         status: { notIn: ["CANCELLED", "REFUNDED"] },
         placedAt: {
-          gte: new Date(new Date().getFullYear(), new Date().getMonth(), 1),
+          gte: businessMonthRange().from,
         },
       },
       _sum: { totalAmount: true },

@@ -9,7 +9,8 @@ import { PrintButton } from "@/components/shared/print-button";
 import { DocumentActionBar } from "@/components/documents/document-action-bar";
 import { QrCode } from "@/components/shared/code-image";
 import { prisma } from "@/lib/prisma";
-import { formatCurrency, num } from "@/lib/money";
+import { billTotalLabel, formatCurrency, num } from "@/lib/money";
+import { formatQuantity, unitLabel } from "@/lib/units";
 import { formatDate, formatDateTime } from "@/lib/dates";
 import { buildOrderQrPayload } from "@/lib/codes";
 import { PERMISSIONS } from "@/lib/rbac";
@@ -30,7 +31,7 @@ export default async function InvoicePage({
     include: {
       branch: true,
       order: { select: { id: true, orderNumber: true, totalPieces: true, expectedDeliveryAt: true } },
-      b2bAccount: { select: { businessName: true, gstNumber: true, billingAddress: true } },
+      b2bAccount: { select: { businessName: true, billingAddress: true } },
       lines: { orderBy: { createdAt: "asc" } },
       payments: {
         where: { state: "CAPTURED" },
@@ -45,7 +46,7 @@ export default async function InvoicePage({
   assertBranchAccess(user, invoice.branchId);
   assertFirmAccess(user, invoice.firmId);
 
-  const gstTotal =
+  const taxInTotal =
     num(invoice.cgstAmount) + num(invoice.sgstAmount) + num(invoice.igstAmount);
 
   return (
@@ -91,16 +92,11 @@ export default async function InvoicePage({
             {invoice.branch.phone ? (
               <p className="text-sm text-muted-foreground">{invoice.branch.phone}</p>
             ) : null}
-            {invoice.branch.gstNumber ? (
-              <p className="text-sm text-muted-foreground">
-                GSTIN: <span className="font-mono">{invoice.branch.gstNumber}</span>
-              </p>
-            ) : null}
           </div>
 
           <div className="text-right">
             <p className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
-              Tax Invoice
+              {taxInTotal > 0 ? "Invoice" : "Bill of Supply"}
             </p>
             <p className="font-mono text-lg font-bold">{invoice.invoiceNumber}</p>
             <p className="text-sm text-muted-foreground">
@@ -133,14 +129,6 @@ export default async function InvoicePage({
             {invoice.b2bAccount?.billingAddress ?? invoice.billToAddress ? (
               <p className="text-sm text-muted-foreground">
                 {invoice.b2bAccount?.billingAddress ?? invoice.billToAddress}
-              </p>
-            ) : null}
-            {invoice.b2bAccount?.gstNumber ?? invoice.billToGstin ? (
-              <p className="text-sm text-muted-foreground">
-                GSTIN:{" "}
-                <span className="font-mono">
-                  {invoice.b2bAccount?.gstNumber ?? invoice.billToGstin}
-                </span>
               </p>
             ) : null}
           </div>
@@ -180,6 +168,7 @@ export default async function InvoicePage({
           <thead>
             <tr className="border-b border-border text-xs uppercase tracking-wide text-muted-foreground">
               <th className="py-2 text-left">Description</th>
+              <th className="py-2 text-left">Unit</th>
               <th className="py-2 text-right">Qty</th>
               <th className="py-2 text-right">Rate</th>
               <th className="py-2 text-right">Amount</th>
@@ -189,7 +178,8 @@ export default async function InvoicePage({
             {invoice.lines.map((line) => (
               <tr key={line.id} className="border-b border-border last:border-0">
                 <td className="py-2.5">{line.description}</td>
-                <td className="py-2.5 text-right numeric">{num(line.quantity)}</td>
+                <td className="py-2.5">{unitLabel(line.unit) || "—"}</td>
+                <td className="py-2.5 text-right numeric">{formatQuantity(num(line.quantity))}</td>
                 <td className="py-2.5 text-right numeric">{formatCurrency(line.unitPrice)}</td>
                 <td className="py-2.5 text-right numeric">{formatCurrency(line.lineTotal)}</td>
               </tr>
@@ -210,34 +200,9 @@ export default async function InvoicePage({
                 <dd className="numeric">−{formatCurrency(invoice.discountAmount)}</dd>
               </div>
             ) : null}
-            <div className="flex justify-between">
-              <dt className="text-muted-foreground">Taxable value</dt>
-              <dd className="numeric">{formatCurrency(invoice.taxableAmount)}</dd>
-            </div>
-            {num(invoice.igstAmount) > 0 ? (
-              <div className="flex justify-between">
-                <dt className="text-muted-foreground">IGST ({num(invoice.gstRate)}%)</dt>
-                <dd className="numeric">{formatCurrency(invoice.igstAmount)}</dd>
-              </div>
-            ) : (
-              <>
-                <div className="flex justify-between">
-                  <dt className="text-muted-foreground">
-                    CGST ({num(invoice.gstRate) / 2}%)
-                  </dt>
-                  <dd className="numeric">{formatCurrency(invoice.cgstAmount)}</dd>
-                </div>
-                <div className="flex justify-between">
-                  <dt className="text-muted-foreground">
-                    SGST ({num(invoice.gstRate) / 2}%)
-                  </dt>
-                  <dd className="numeric">{formatCurrency(invoice.sgstAmount)}</dd>
-                </div>
-              </>
-            )}
             <Separator />
             <div className="flex justify-between text-base font-semibold">
-              <dt>Total</dt>
+              <dt>{billTotalLabel(taxInTotal)}</dt>
               <dd className="numeric">{formatCurrency(invoice.totalAmount)}</dd>
             </div>
             <div className="flex justify-between">

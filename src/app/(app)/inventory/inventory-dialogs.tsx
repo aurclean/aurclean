@@ -223,7 +223,7 @@ export function StockMovementDialog({
           <FormField label="Item" required className="sm:col-span-2">
             <Select value={form.itemId} onValueChange={(itemId) => set({ itemId })}>
               <SelectTrigger><SelectValue /></SelectTrigger>
-              <SelectContent>
+              <SelectContent searchable>
                 {items.map((option) => (
                   <SelectItem key={option.id} value={option.id}>
                     {option.sku} · {option.name}
@@ -265,7 +265,7 @@ export function StockMovementDialog({
             <FormField label="Branch" required>
               <Select value={form.branchId} onValueChange={(branchId) => set({ branchId })}>
                 <SelectTrigger><SelectValue /></SelectTrigger>
-                <SelectContent>
+                <SelectContent searchable>
                   {branches.map((branch) => (
                     <SelectItem key={branch.value} value={branch.value}>
                       {branch.label}
@@ -378,7 +378,7 @@ export function TransferStockDialog({
           <FormField label="Item" required className="sm:col-span-2">
             <Select value={form.itemId} onValueChange={(itemId) => set({ itemId })}>
               <SelectTrigger><SelectValue /></SelectTrigger>
-              <SelectContent>
+              <SelectContent searchable>
                 {items.map((option) => (
                   <SelectItem key={option.id} value={option.id}>
                     {option.sku} · {option.name}
@@ -394,7 +394,7 @@ export function TransferStockDialog({
               onValueChange={(fromBranchId) => set({ fromBranchId })}
             >
               <SelectTrigger><SelectValue /></SelectTrigger>
-              <SelectContent>
+              <SelectContent searchable>
                 {branches.map((branch) => (
                   <SelectItem key={branch.value} value={branch.value}>
                     {branch.label}
@@ -407,7 +407,7 @@ export function TransferStockDialog({
           <FormField label="To" required>
             <Select value={form.toBranchId} onValueChange={(toBranchId) => set({ toBranchId })}>
               <SelectTrigger><SelectValue /></SelectTrigger>
-              <SelectContent>
+              <SelectContent searchable>
                 {branches.map((branch) => (
                   <SelectItem key={branch.value} value={branch.value}>
                     {branch.label}

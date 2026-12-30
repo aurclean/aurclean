@@ -241,7 +241,11 @@ export default async function CustomerProfilePage({
                     {customer.pincode ? ` ${customer.pincode}` : ""}
                   </span>
                 </p>
-              ) : null}
+              ) : (
+                <p className="flex items-center gap-2 text-muted-foreground">
+                  <MapPin className="size-4 shrink-0" /> Address not provided
+                </p>
+              )}
               {customer.lastOrderAt ? (
                 <p className="text-muted-foreground">
                   Last order {formatDateTime(customer.lastOrderAt)}

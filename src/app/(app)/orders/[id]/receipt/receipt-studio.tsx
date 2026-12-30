@@ -11,6 +11,7 @@ import { Label } from "@/components/ui/label";
 import { Barcode, QrCode } from "@/components/shared/code-image";
 import { formatCurrency } from "@/lib/money";
 import { formatDate, formatDateTime } from "@/lib/dates";
+import { formatQuantity } from "@/lib/units";
 import { cn } from "@/lib/utils";
 import type { TagSheet } from "@/lib/services/tags";
 
@@ -135,7 +136,7 @@ export function ReceiptStudio({ sheet }: { sheet: TagSheet }) {
               </div>
             ) : null}
             <p className="text-xs text-muted-foreground">
-              A GST receipt for the customer. It prints separately from the bundle tag so
+              A receipt for the customer. It prints separately from the bundle tag so
               the counter can hand one over without reprinting the other.
             </p>
           </CardContent>
@@ -178,14 +179,11 @@ function Receipt({ sheet, widthMm }: { sheet: TagSheet; widthMm: number }) {
         {sheet.branchPhone ? (
           <div style={{ fontSize: `${7 * k}pt` }}>Ph {sheet.branchPhone}</div>
         ) : null}
-        {sheet.gstNumber ? (
-          <div style={{ fontSize: `${7 * k}pt` }}>GSTIN {sheet.gstNumber}</div>
-        ) : null}
       </div>
 
       <hr className="thermal-rule" />
       <div style={{ textAlign: "center", fontSize: `${8 * k}pt`, letterSpacing: "0.16em" }}>
-        TAX INVOICE
+        {sheet.totalLabel === "Grand Total" ? "BILL OF SUPPLY" : "INVOICE"}
       </div>
       <hr className="thermal-rule" />
 
@@ -217,9 +215,7 @@ function Receipt({ sheet, widthMm }: { sheet: TagSheet; widthMm: number }) {
           <div style={{ fontWeight: 700 }}>{item.label}</div>
           <div className="thermal-row" style={{ fontSize: `${8 * k}pt` }}>
             <span>
-              {item.weightKg > 0
-                ? `${item.weightKg} kg × ${formatCurrency(item.unitPrice)}`
-                : `${item.quantity} × ${formatCurrency(item.unitPrice)}`}
+              {`${formatQuantity(item.quantity)} ${item.unit} × ${formatCurrency(item.unitPrice)}`}
             </span>
             <span>{formatCurrency(item.lineTotal)}</span>
           </div>
@@ -238,15 +234,11 @@ function Receipt({ sheet, widthMm }: { sheet: TagSheet; widthMm: number }) {
           <span>− {formatCurrency(sheet.discountAmount)}</span>
         </div>
       ) : null}
-      <div className="thermal-row">
-        <span>GST @ {sheet.gstRate}%</span>
-        <span>{formatCurrency(sheet.gstAmount)}</span>
-      </div>
       <div
         className="thermal-row"
         style={{ fontSize: `${12 * k}pt`, fontWeight: 800, marginTop: "1mm" }}
       >
-        <span>TOTAL</span>
+        <span>{sheet.totalLabel.toUpperCase()}</span>
         <span>{formatCurrency(sheet.totalAmount)}</span>
       </div>
 
@@ -304,7 +296,7 @@ function Receipt({ sheet, widthMm }: { sheet: TagSheet; widthMm: number }) {
       </div>
 
       <div style={{ textAlign: "center", fontSize: `${8 * k}pt`, fontWeight: 600, marginTop: "2mm" }}>
-        Thank you for choosing AURCLEAN
+        Thank you for choosing {sheet.businessName}
       </div>
     </div>
   );

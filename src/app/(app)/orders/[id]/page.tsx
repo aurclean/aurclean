@@ -24,8 +24,10 @@ import { OrderActions } from "@/app/(app)/orders/[id]/order-actions";
 import { OrderDeliveryChallanSection } from "@/app/(app)/orders/[id]/order-delivery-challan";
 import { DocumentActionBar } from "@/components/documents/document-action-bar";
 import { prisma } from "@/lib/prisma";
-import { formatCurrency, num } from "@/lib/money";
-import { formatDateTime, formatTime } from "@/lib/dates";
+import { billTotalLabel, formatCurrency, num } from "@/lib/money";
+import { formatQuantity, unitLabel } from "@/lib/units";
+import { EditOrderDialog } from "@/app/(app)/orders/[id]/edit-order-dialog";
+import { formatDateTime, formatTime, toInputDateTime } from "@/lib/dates";
 import { PERMISSIONS } from "@/lib/rbac";
 import { assertBranchAccess, assertFirmAccess, hasPermission, requirePermission } from "@/lib/session";
 import { humanize } from "@/lib/utils";
@@ -301,14 +303,13 @@ export default async function OrderDetailPage({
                   <table className="w-full min-w-[420px] text-sm">
                     <thead>
                       <tr className="border-b border-border text-xs uppercase tracking-wide text-muted-foreground">
-                        <th className="px-4 py-2.5 text-left">Service</th>
-                        <th className="px-4 py-2.5 text-left">Garment</th>
-                        <th className="px-4 py-2.5 text-right">Qty</th>
-                        <th className="px-4 py-2.5 text-right">Weight</th>
+                        <th className="px-4 py-2.5 text-left">Item</th>
+                        <th className="px-3 py-2.5 text-left">Unit</th>
+                        <th className="px-3 py-2.5 text-right">Qty</th>
                         {canSeeMoney ? (
                           <>
-                            <th className="px-4 py-2.5 text-right">Rate</th>
-                            <th className="px-4 py-2.5 text-right">Total</th>
+                            <th className="px-3 py-2.5 text-right">Rate</th>
+                            <th className="px-4 py-2.5 text-right">Amount</th>
                           </>
                         ) : null}
                       </tr>
@@ -316,20 +317,20 @@ export default async function OrderDetailPage({
                     <tbody>
                       {order.items.map((item) => (
                         <tr key={item.id} className="border-b border-border last:border-0">
-                          <td className="px-4 py-2.5">{item.service.name}</td>
                           <td className="px-4 py-2.5">
-                            {item.garmentType.name}
+                            <span className="font-medium">{item.garmentType.name}</span>{" "}
+                            <span className="text-muted-foreground">{item.service.name}</span>
                             {item.notes ? (
                               <p className="text-xs text-muted-foreground">{item.notes}</p>
                             ) : null}
                           </td>
-                          <td className="px-4 py-2.5 text-right numeric">{item.quantity}</td>
-                          <td className="px-4 py-2.5 text-right numeric">
-                            {num(item.weightKg) > 0 ? `${num(item.weightKg)} kg` : "—"}
+                          <td className="px-3 py-2.5">{unitLabel(item.unit)}</td>
+                          <td className="px-3 py-2.5 text-right numeric">
+                            {formatQuantity(num(item.billedQuantity))}
                           </td>
                           {canSeeMoney ? (
                             <>
-                              <td className="px-4 py-2.5 text-right numeric">
+                              <td className="px-3 py-2.5 text-right numeric">
                                 {formatCurrency(item.unitPrice)}
                               </td>
                               <td className="px-4 py-2.5 text-right font-medium numeric">
@@ -475,8 +476,27 @@ export default async function OrderDetailPage({
 
         <div className="space-y-5">
           <Card>
-            <CardHeader>
+            <CardHeader className="flex-row items-center justify-between space-y-0">
               <CardTitle>Customer</CardTitle>
+              {canUpdate && !["CANCELLED", "REFUNDED"].includes(order.status) ? (
+                <EditOrderDialog
+                  order={{
+                    id: order.id,
+                    customerName: order.customerName,
+                    customerPhone: order.customerPhone,
+                    customerEmail: order.customerEmail ?? "",
+                    addressLine: order.addressLine ?? "",
+                    city: order.city ?? "",
+                    pincode: order.pincode ?? "",
+                    landmark: order.landmark ?? "",
+                    expectedDeliveryAt: toInputDateTime(order.expectedDeliveryAt),
+                    priority: order.priority,
+                    specialInstructions: order.specialInstructions ?? "",
+                    stainNotes: order.stainNotes ?? "",
+                    damageNotes: order.damageNotes ?? "",
+                  }}
+                />
+              ) : null}
             </CardHeader>
             <CardContent className="space-y-3 text-sm">
               <div>
@@ -502,7 +522,11 @@ export default async function OrderDetailPage({
                     {order.pincode ? ` — ${order.pincode}` : ""}
                   </p>
                 </div>
-              ) : null}
+              ) : (
+                <p className="flex items-center gap-1.5 text-muted-foreground">
+                  <MapPin className="size-3.5 shrink-0" /> Address not provided
+                </p>
+              )}
               <Separator />
               <dl className="space-y-1.5">
                 <div className="flex justify-between">
@@ -569,14 +593,10 @@ export default async function OrderDetailPage({
                       </dd>
                     </div>
                   ) : null}
-                  <div className="flex justify-between">
-                    <dt className="text-muted-foreground">GST ({num(order.gstRate)}%)</dt>
-                    <dd className="numeric">{formatCurrency(order.gstAmount)}</dd>
-                  </div>
                 </dl>
                 <Separator />
                 <div className="flex items-baseline justify-between">
-                  <span className="font-medium">Total</span>
+                  <span className="font-medium">{billTotalLabel(order.gstAmount)}</span>
                   <span className="text-lg font-semibold numeric">
                     {formatCurrency(order.totalAmount)}
                   </span>

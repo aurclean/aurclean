@@ -1,9 +1,9 @@
 import "server-only";
 
 import { prisma } from "@/lib/prisma";
-import { formatCurrency, amountInWords, num } from "@/lib/money";
-import { format } from "date-fns";
-import { formatDate, formatTime } from "@/lib/dates";
+import { formatCurrency, amountInWords, billTotalLabel, num } from "@/lib/money";
+import { formatQuantity, unitLabel } from "@/lib/units";
+import { formatDate, formatDocumentDate, formatDocumentTime, formatTime } from "@/lib/dates";
 import {
   getCompanyProfile,
   PDFDocumentBuilder,
@@ -14,11 +14,11 @@ import {
   type FinancialSummaryParams,
 } from "./pdf-builder";
 
-const UNIT_LABEL: Record<string, string> = {
-  PER_PIECE: "Pcs",
-  PER_KG: "Kg",
-  FLAT: "-",
-};
+/** "9" when every line shares a unit; blank when adding them would mean nothing. */
+function totalQuantity(items: { unit: string; quantity: number }[]): string {
+  const sameUnit = new Set(items.map((item) => item.unit)).size === 1;
+  return sameUnit ? formatQuantity(items.reduce((sum, item) => sum + item.quantity, 0)) : "";
+}
 
 const ORDER_TYPE_LABEL: Record<string, string> = {
   WALK_IN: "Walk-in",
@@ -93,14 +93,11 @@ export interface GenerateOptions {
   firmId?: string;
 }
 
-/** Reference formats: 21-10-2026 and 01:49 PM. */
-const pdfDate = (value: Date | string | null | undefined) => (value ? format(new Date(value), "dd-MM-yyyy") : "");
-const pdfTime = (value: Date | string | null | undefined) => (value ? format(new Date(value), "hh:mm a") : "");
 
 /**
- * 1. Invoice PDF — a "Tax Invoice" when the firm is GST-registered and tax is
- * charged on this invoice, otherwise a "Bill of Supply". All figures are the
- * saved invoice's own; nothing is recomputed here.
+ * 1. Bill of Supply PDF. GST never appears on it. A bill from before GST was
+ * removed still has tax inside its total: it is titled "Invoice" and its total
+ * is labelled as inclusive. All figures are the saved invoice's own.
  */
 export async function generateInvoicePDF(
   invoiceId: string,
@@ -125,9 +122,8 @@ export async function generateInvoicePDF(
   assertFirmScope("Invoice", invoice.firmId, opts.firmId, [invoice.branch, invoice.order, invoice.customer]);
 
   const company = await getCompanyProfile(invoice.firmId);
-  const gstAmount = num(invoice.cgstAmount) + num(invoice.sgstAmount) + num(invoice.igstAmount);
-  const isTaxInvoice = gstAmount > 0 && Boolean(company.gstin);
-  const docTitle = isTaxInvoice ? "Tax Invoice" : "Bill of Supply";
+  const taxInTotal = num(invoice.cgstAmount) + num(invoice.sgstAmount) + num(invoice.igstAmount);
+  const docTitle = taxInTotal > 0 ? "Invoice" : "Bill of Supply";
 
   const builder = await PDFDocumentBuilder.create(company, `${docTitle} ${invoice.invoiceNumber}`);
 
@@ -141,7 +137,6 @@ export async function generateInvoicePDF(
     `Contact No.: ${invoice.billToPhone || invoice.customer?.phone || ""}`,
   ];
   if (invoice.billToAddress) billTo.push(invoice.billToAddress);
-  if (invoice.billToGstin) billTo.push(`GSTIN: ${invoice.billToGstin}`);
 
   builder.renderInfoColumns([
     { heading: "Bill To", lines: billTo },
@@ -150,12 +145,12 @@ export async function generateInvoicePDF(
       lines: [
         `Branch: ${invoice.branch.name}`,
         `Pickup/Delivery: ${orderType}`,
-        `Delivery Date: ${invoice.order?.expectedDeliveryAt ? pdfDate(invoice.order.expectedDeliveryAt) : ""}`,
+        `Delivery Date: ${invoice.order?.expectedDeliveryAt ? formatDocumentDate(invoice.order.expectedDeliveryAt) : ""}`,
       ],
     },
     {
       heading: "Invoice Details",
-      lines: [`Invoice No. ${invoice.invoiceNumber}`, `Date: ${pdfDate(invoice.issuedAt)}`, `Time: ${pdfTime(invoice.issuedAt)}`],
+      lines: [`Invoice No. ${invoice.invoiceNumber}`, `Date: ${formatDocumentDate(invoice.issuedAt)}`, `Time: ${formatDocumentTime(invoice.issuedAt)}`],
     },
   ]);
 
@@ -164,39 +159,37 @@ export async function generateInvoicePDF(
     { id: "item", header: "Item name", width: 35 },
     { id: "qty", header: "Quantity", width: 13, align: "right" },
     { id: "unit", header: "Unit", width: 9, align: "right" },
-    { id: "rate", header: "Final Rate", width: 17, align: "right" },
+    { id: "rate", header: "Rate", width: 17, align: "right" },
     { id: "amount", header: "Amount", width: 19, align: "right" },
   ];
 
-  // Each OrderItem already carries its saved quantity, pricing mode and line
-  // total — those exact values are printed.
+  // Each OrderItem carries its own saved unit, quantity, rate and line
+  // total (later price changes never reach them) — those exact values are printed.
   const orderItems = invoice.order?.items ?? [];
-  let totalQty = 0;
-
-  const rows: PDFTableRow[] =
+  const sold =
     orderItems.length > 0
-      ? orderItems.map((item, idx) => {
-          totalQty += item.quantity;
-          return {
-            sl: idx + 1,
-            item: `${item.garmentType.name} ${item.service.name}`,
-            qty: item.quantity,
-            unit: UNIT_LABEL[item.pricingMode] || "-",
-            rate: formatCurrency(item.unitPrice),
-            amount: formatCurrency(item.lineTotal),
-          };
-        })
-      : invoice.lines.map((line, idx) => {
-          totalQty += num(line.quantity);
-          return {
-            sl: idx + 1,
-            item: line.description,
-            qty: num(line.quantity),
-            unit: "-",
-            rate: formatCurrency(line.unitPrice),
-            amount: formatCurrency(line.lineTotal),
-          };
-        });
+      ? orderItems.map((item) => ({
+          name: `${item.garmentType.name} ${item.service.name}`,
+          unit: item.unit,
+          quantity: num(item.billedQuantity),
+          rate: item.unitPrice,
+          amount: item.lineTotal,
+        }))
+      : invoice.lines.map((line) => ({
+          name: line.description,
+          unit: line.unit ?? "",
+          quantity: num(line.quantity),
+          rate: line.unitPrice,
+          amount: line.lineTotal,
+        }));
+  const rows: PDFTableRow[] = sold.map((line, idx) => ({
+    sl: idx + 1,
+    item: line.name,
+    qty: formatQuantity(line.quantity),
+    unit: unitLabel(line.unit) || "-",
+    rate: formatCurrency(line.rate),
+    amount: formatCurrency(line.amount),
+  }));
 
   const paymentMode = invoice.payments[0]?.method || "Credit";
   const currentBalance = invoice.customer ? num(invoice.customer.outstandingAmount) : num(invoice.amountDue);
@@ -206,14 +199,8 @@ export async function generateInvoicePDF(
   if (num(invoice.discountAmount) > 0) {
     summaryLines.push({ label: "Discount", value: `-${formatCurrency(invoice.discountAmount)}` });
   }
-  if (gstAmount > 0) {
-    const half = num(invoice.gstRate) / 2;
-    if (num(invoice.cgstAmount) > 0) summaryLines.push({ label: `CGST (${half}%)`, value: formatCurrency(invoice.cgstAmount) });
-    if (num(invoice.sgstAmount) > 0) summaryLines.push({ label: `SGST (${half}%)`, value: formatCurrency(invoice.sgstAmount) });
-    if (num(invoice.igstAmount) > 0) summaryLines.push({ label: `IGST (${num(invoice.gstRate)}%)`, value: formatCurrency(invoice.igstAmount) });
-  }
   summaryLines.push(
-    { label: "Total", value: formatCurrency(invoice.totalAmount), highlight: true },
+    { label: billTotalLabel(taxInTotal), value: formatCurrency(invoice.totalAmount), highlight: true },
     { label: "Received", value: formatCurrency(invoice.amountPaid) },
     { label: "Balance", value: formatCurrency(invoice.amountDue), bold: true },
     { label: "Payment mode", value: paymentMode },
@@ -234,7 +221,7 @@ export async function generateInvoicePDF(
   builder.renderItemsTable(
     columns,
     rows,
-    { sl: "", item: "Total", qty: totalQty, unit: "", rate: "", amount: formatCurrency(invoice.subtotal) },
+    { sl: "", item: "Total", qty: totalQuantity(sold), unit: "", rate: "", amount: formatCurrency(invoice.subtotal) },
     builder.measureFinancialSummary(summary),
   );
   builder.renderFinancialSummary(summary);
@@ -242,7 +229,7 @@ export async function generateInvoicePDF(
   const buffer = await builder.build();
   return {
     buffer,
-    fileName: `${fileNamePrefix(company.name)}-${isTaxInvoice ? "Invoice" : "Bill"}-${invoice.invoiceNumber}.pdf`,
+    fileName: `${fileNamePrefix(company.name)}-${taxInTotal > 0 ? "Invoice" : "Bill"}-${invoice.invoiceNumber}.pdf`,
   };
 }
 
@@ -288,12 +275,12 @@ export async function generateChallanPDF(
       lines: [
         `Branch: ${challan.branch.name}`,
         `Pickup/Delivery: ${orderType}`,
-        `Delivery Date: ${deliveryDate ? pdfDate(deliveryDate) : ""}`,
+        `Delivery Date: ${deliveryDate ? formatDocumentDate(deliveryDate) : ""}`,
       ],
     },
     {
       heading: "Challan Details",
-      lines: [`Challan No. ${challan.challanNumber}`, `Date: ${pdfDate(challan.challanDate)}`, `Time: ${pdfTime(challan.challanDate)}`],
+      lines: [`Challan No. ${challan.challanNumber}`, `Date: ${formatDocumentDate(challan.challanDate)}`, `Time: ${formatDocumentTime(challan.challanDate)}`],
     },
   ]);
 
@@ -549,27 +536,23 @@ export async function generateOrderSummaryPDF(orderId: string, opts: GenerateOpt
     { id: "item", header: "Item Name", width: 33 },
     { id: "qty", header: "Quantity", width: 13, align: "center" },
     { id: "unit", header: "Unit", width: 9, align: "center" },
-    { id: "rate", header: "Final Rate", width: 18, align: "right" },
+    { id: "rate", header: "Rate", width: 18, align: "right" },
     { id: "amount", header: "Amount", width: 22, align: "right" },
   ];
 
-  let totalQty = 0;
-  const rows: PDFTableRow[] = order.items.map((item, idx) => {
-    totalQty += item.quantity;
-    return {
-      sl: idx + 1,
-      item: `${item.garmentType.name} - ${item.service.name}`,
-      qty: item.quantity,
-      unit: UNIT_LABEL[item.pricingMode] || "-",
-      rate: formatCurrency(item.unitPrice),
-      amount: formatCurrency(item.lineTotal),
-    };
-  });
+  const rows: PDFTableRow[] = order.items.map((item, idx) => ({
+    sl: idx + 1,
+    item: `${item.garmentType.name} ${item.service.name}`,
+    qty: formatQuantity(num(item.billedQuantity)),
+    unit: unitLabel(item.unit),
+    rate: formatCurrency(item.unitPrice),
+    amount: formatCurrency(item.lineTotal),
+  }));
 
   builder.renderItemsTable(columns, rows, {
     sl: "",
     item: "TOTAL",
-    qty: totalQty,
+    qty: totalQuantity(order.items.map((item) => ({ unit: item.unit, quantity: num(item.billedQuantity) }))),
     unit: "",
     rate: "",
     amount: formatCurrency(order.subtotal),
@@ -579,11 +562,8 @@ export async function generateOrderSummaryPDF(orderId: string, opts: GenerateOpt
   if (num(order.discountAmount) > 0) {
     summaryLines.push({ label: "Discount", value: `-${formatCurrency(order.discountAmount)}` });
   }
-  if (num(order.gstAmount) > 0) {
-    summaryLines.push({ label: `GST (${num(order.gstRate)}%)`, value: formatCurrency(order.gstAmount) });
-  }
   summaryLines.push(
-    { label: "TOTAL", value: formatCurrency(order.totalAmount), highlight: true },
+    { label: billTotalLabel(order.gstAmount), value: formatCurrency(order.totalAmount), highlight: true },
     { label: "Paid", value: formatCurrency(order.paidAmount) },
     { label: "Balance", value: formatCurrency(order.outstandingAmount), bold: true },
   );
