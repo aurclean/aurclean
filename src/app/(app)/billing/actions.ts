@@ -131,6 +131,7 @@ export async function recordPaymentAction(
         amount: formatCurrency(input.amount),
         outstanding: formatCurrency(newOutstanding),
       },
+      whatsapp: { reference: payment.id, amount: input.amount },
     });
 
     revalidateOperational([`/orders/${order.id}`]);
@@ -297,7 +298,7 @@ export async function verifyOnlinePaymentAction(
 
     const order = await prisma.order.findUnique({
       where: { id: input.orderId },
-      select: { id: true, branchId: true, firmId: true, orderNumber: true, outstandingAmount: true },
+      select: { id: true, branchId: true, firmId: true, orderNumber: true, outstandingAmount: true, customerName: true, customerPhone: true, customerEmail: true },
     });
     if (!order) throw new NotFoundError("Order not found");
     assertBranchAccess(user, order.branchId);
@@ -362,6 +363,23 @@ export async function verifyOnlinePaymentAction(
       entity: "Payment",
       entityId: payment.id,
       summary: `${formatCurrency(input.amount)} captured online for ${order.orderNumber}`,
+    });
+
+    const { outstandingAmount } = await prisma.order.findUniqueOrThrow({ where: { id: order.id }, select: { outstandingAmount: true } });
+    await notify({
+      event: "PAYMENT_RECEIVED",
+      orderId: order.id,
+      branchId: order.branchId,
+      recipientName: order.customerName,
+      recipientPhone: order.customerPhone,
+      recipientEmail: order.customerEmail,
+      variables: {
+        customerName: order.customerName,
+        orderNumber: order.orderNumber,
+        amount: formatCurrency(input.amount),
+        outstanding: formatCurrency(outstandingAmount),
+      },
+      whatsapp: { reference: payment.id, amount: input.amount },
     });
 
     revalidateMoney([`/orders/${order.id}`]);

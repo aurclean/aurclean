@@ -17,7 +17,7 @@ import { createGarments, type ActorContext, type GarmentSeed } from "@/lib/servi
 import { recalcCustomerRollup, upsertCustomer } from "@/lib/services/customers";
 import { notify } from "@/lib/services/notifications";
 import { formatCurrency } from "@/lib/money";
-import { formatDate } from "@/lib/dates";
+import { formatDate, formatDateTime } from "@/lib/dates";
 import type { CreateOrderInput } from "@/lib/validations/order";
 import type { Prisma } from "@/generated/prisma/client";
 import type { OrderStatus } from "@/generated/prisma/enums";
@@ -349,6 +349,24 @@ export async function createOrder(
       expectedDelivery: formatDate(input.expectedDeliveryAt),
     },
   });
+
+  // Only when a time was agreed; otherwise there is nothing to tell the customer yet.
+  if (input.type === "PICKUP" && input.pickupScheduledAt) {
+    await notify({
+      event: "PICKUP_SCHEDULED",
+      orderId: result.id,
+      branchId: input.branchId,
+      recipientName: input.customerName,
+      recipientPhone: input.customerPhone,
+      recipientEmail: input.customerEmail ?? null,
+      variables: {
+        customerName: input.customerName,
+        orderNumber: result.orderNumber,
+        scheduledAt: formatDateTime(input.pickupScheduledAt),
+      },
+      whatsapp: { scheduledAt: input.pickupScheduledAt },
+    });
+  }
 
   return result;
 }

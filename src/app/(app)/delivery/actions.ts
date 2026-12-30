@@ -310,6 +310,18 @@ export async function advancePickupAction(payload: unknown): Promise<ActionResul
       summary: `${pickup.pickupNumber}: ${pickup.status} → ${input.status}`,
     });
 
+    if (input.status === "PICKED_UP" && pickup.status !== "PICKED_UP") {
+      await notify({
+        event: "PICKUP_COMPLETED",
+        orderId: pickup.order.id,
+        branchId: pickup.branchId,
+        recipientName: pickup.order.customerName,
+        recipientPhone: pickup.order.customerPhone,
+        recipientEmail: pickup.order.customerEmail,
+        variables: { customerName: pickup.order.customerName, orderNumber: pickup.order.orderNumber },
+      });
+    }
+
     revalidatePath("/delivery");
     revalidatePath("/driver");
     return null;

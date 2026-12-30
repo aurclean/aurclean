@@ -34,7 +34,7 @@ export interface SendDocumentWhatsAppParams {
 
 /**
  * Server-side Document WhatsApp Delivery Service.
- * Generates official vector PDF and dispatches directly to customer's WhatsApp over OpenWA.
+ * Generates official vector PDF and dispatches directly to customer's WhatsApp from the firm's own number.
  */
 export async function sendDocumentToWhatsApp(params: SendDocumentWhatsAppParams): Promise<{
   success: boolean;
@@ -54,11 +54,9 @@ export async function sendDocumentToWhatsApp(params: SendDocumentWhatsAppParams)
   // attempt too — session state can change in the seconds it takes to
   // render a large document — but there is no reason to build the PDF at
   // all when the gateway is already known to be down.
-  const waStatus = await getWhatsAppStatus(firmId, { forceRefresh: true });
-  if (!waStatus.connected || waStatus.status !== "ready") {
-    throw new Error(
-      `WhatsApp Gateway is disconnected (Current status: ${waStatus.status}). Please check OpenWA in Settings -> WhatsApp.`,
-    );
+  const waStatus = await getWhatsAppStatus(firmId);
+  if (!waStatus.connected) {
+    throw new Error(`WhatsApp is not connected for this firm${waStatus.error ? ` (${waStatus.error})` : ""}. Connect it in Settings → WhatsApp.`);
   }
 
   // 1. Generate real PDF Buffer & File Name based on document type
@@ -191,7 +189,7 @@ export async function sendDocumentToWhatsApp(params: SendDocumentWhatsAppParams)
     );
   }
 
-  // 3. Dispatch base64 PDF via OpenWA Gateway
+  // 3. Queue the PDF on this firm's session
   const pdfBase64 = pdfResult.buffer.toString("base64");
   const caption = customCaption || defaultCaption;
 
@@ -215,7 +213,7 @@ export async function sendDocumentToWhatsApp(params: SendDocumentWhatsAppParams)
       action: "WHATSAPP_DOCUMENT_SENT",
       entity: "WhatsAppLog",
       entityId: result.messageId,
-      summary: `Dispatched ${pdfResult.fileName} to ${formattedPhone} via OpenWA (firm ${firmId})`,
+      summary: `${pdfResult.fileName} to ${formattedPhone} (${result.status})`,
     });
   }
 

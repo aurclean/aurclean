@@ -8,7 +8,7 @@
  * Manager and a QC account, then cross-firm / cross-role / cross-customer
  * access is attacked over HTTP with the real sessions. Everything created is
  * removed afterwards. No WhatsApp traffic is simulated here (see
- * tests/whatsapp.routing.test.ts).
+ * tests/whatsapp.gateway.test.ts).
  */
 import assert from "node:assert/strict";
 import test, { after, before } from "node:test";
@@ -204,7 +204,7 @@ test("2. Platform Super Admin creates three firms; each gets its own Firm Manage
     // Initialisation done by the creation flow
     assert.equal(firm.branches.length, 1);
     assert.equal(firm.whatsAppSessions.length, 1, "own WhatsApp session record");
-    assert.equal(firm.whatsAppSessions[0].sessionName, `whatsapp_${code.toLowerCase()}`);
+    assert.equal(firm.whatsAppSessions[0].sessionName, `firm_${firm.id}`);
     assert.equal(firm.settings.find((x) => x.key === "invoice_prefix")?.value, s.prefix);
     const manager = await prisma.user.findFirstOrThrow({ where: { firmId: firm.id, role: "FIRM_MANAGER" } });
     assert.ok(manager.accessCodeHash && !manager.accessCode, "code stored only as a hash");
@@ -319,8 +319,8 @@ test("6. Cross-firm IDOR: Firm A cannot reach Firm B or C records by changing an
   const wa = await api.get("/api/whatsapp/status");
   const status = await wa.json();
   assert.equal(status.firmId, a.firmId);
-  assert.match(status.sessionId, new RegExp(`^whatsapp_falnir${RUN}`, "i"));
-  assert.ok(!JSON.stringify(status).includes("deralakatte") && !JSON.stringify(status).includes("bhatkal"));
+  assert.equal(status.sessionId, `firm_${a.firmId}`);
+  assert.ok(!JSON.stringify(status).includes(firms.DERALAKATTE.firmId) && !JSON.stringify(status).includes(firms.BHATKAL.firmId));
   await ctx.close();
 });
 

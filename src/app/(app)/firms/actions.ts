@@ -1,6 +1,6 @@
 "use server";
 
-import { sessionIdForFirmCode } from "@/lib/services/whatsapp";
+import { getWhatsAppGateway } from "@/lib/whatsapp/gateway";
 import { revalidatePath } from "next/cache";
 
 import { prisma } from "@/lib/prisma";
@@ -90,13 +90,10 @@ export async function createFirmAction(
         data: settings.map(([key, value, category]) => ({ firmId: firm.id, key, value, category })),
       });
 
-      // 7. Separate WhatsApp connection record, named after the firm.
-      let sessionName = sessionIdForFirmCode(firm.code);
-      if (await tx.whatsAppSession.findUnique({ where: { sessionName } })) {
-        sessionName = sessionIdForFirmCode(firm.code, firm.id);
-      }
+      // 7. Separate WhatsApp connection record, tied to the firm's id.
+      const gateway = getWhatsAppGateway();
       await tx.whatsAppSession.create({
-        data: { firmId: firm.id, provider: "openwa", sessionName, displayName: firm.name },
+        data: { firmId: firm.id, provider: gateway.provider, sessionName: gateway.sessionIdFor(firm.id), displayName: firm.name },
       });
 
       // 3-5. The Firm Manager, bound to this firm, with a hashed access code.

@@ -20,14 +20,13 @@ export default async function FirmWhatsAppPage({ params }: { params: Promise<{ i
   if (!firm) notFound();
 
   const live = await getWhatsAppStatus(firm.id);
-  const session = await prisma.whatsAppSession.findUnique({ where: { firmId_provider: { firmId: firm.id, provider: "openwa" } }, select: { lastConnectedAt: true, lastError: true } });
   const label = waLabel(live.status);
 
   const rows: Array<[string, string]> = [
     ["Firm", firm.name],
     ["Status", live.connected ? "Connected" : label.label === "Connected" ? "Disconnected" : label.label],
     ["Connected number", live.connected ? (live.phoneNumber ?? "Number unavailable") : "—"],
-    ["Last connected", session?.lastConnectedAt ? formatDateTime(session.lastConnectedAt) : "Never"],
+    ["Last connected", live.lastConnectedAt ? formatDateTime(live.lastConnectedAt) : "Never"],
   ];
 
   return (
@@ -43,7 +42,7 @@ export default async function FirmWhatsAppPage({ params }: { params: Promise<{ i
               </span>
             </div>
           ))}
-          {live.error || session?.lastError ? <p className="px-4 py-3 text-sm text-destructive">Last error: {live.error ?? session?.lastError}</p> : null}
+          {live.error ? <p className="px-4 py-3 text-sm text-destructive">Last error: {live.error}</p> : null}
         </CardContent>
       </Card>
     </div>

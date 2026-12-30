@@ -45,21 +45,23 @@ export function DocumentActionBar({
     setStatusStep("Preparing document & vector PDF...");
 
     try {
-      setStatusStep("Connecting to OpenWA Gateway...");
+      setStatusStep("Sending through WhatsApp...");
       const res = await sendDocumentWhatsAppAction({
         documentType,
         documentId,
       });
 
       if (res.success) {
-        setStatusStep("Sent successfully!");
-        toast.success(`PDF document ${res.fileName} sent to ${customerPhone} via WhatsApp!`);
+        const waiting = res.status === "QUEUED" || res.status === "SENDING";
+        setStatusStep(waiting ? "Queued" : "Sent successfully!");
+        if (waiting) toast.info(`${res.fileName} is queued and will be sent to ${customerPhone} shortly.`);
+        else toast.success(`PDF document ${res.fileName} sent to ${customerPhone} via WhatsApp!`);
       } else {
-        setStatusStep("Gateway unavailable");
+        setStatusStep("Not sent");
         const fallbackUrl = `https://wa.me/${formatWhatsAppPhone(customerPhone || "")}?text=${encodeURIComponent(`Hello ${customerName || 'Customer'},\n\nPlease find your ${documentType.replace(/_/g, " ")} #${documentNumber} attached.\n\nThank you.`)}`;
 
-        toast.error("OpenWA Gateway Server Unavailable", {
-          description: "Click below to send via WhatsApp Web / App directly",
+        toast.error("Not sent on WhatsApp", {
+          description: res.error?.split(" [FALLBACK_URL:")[0],
           action: {
             label: "Open WhatsApp Web ↗",
             onClick: () => window.open(fallbackUrl, "_blank"),

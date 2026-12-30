@@ -23,6 +23,8 @@ export const DEFAULT_NOTIFICATION_BODIES: Record<NotificationEvent, string> = {
     "We are sorry — order {{orderNumber}} is running late. Our team is on it and will update you shortly. — {{brand}}",
   PICKUP_SCHEDULED:
     "Hi {{customerName}}, your pickup for order {{orderNumber}} is scheduled for {{scheduledAt}}. — {{brand}}",
+  PICKUP_COMPLETED:
+    "Hi {{customerName}}, we have collected your items for order {{orderNumber}}. — {{brand}}",
   COMPLAINT_REGISTERED:
     "We have registered your complaint {{complaintNumber}} for order {{orderNumber}}. We will get back to you shortly. — {{brand}}",
   COMPLAINT_RESOLVED:
@@ -39,6 +41,7 @@ export const NOTIFICATION_EVENT_LABELS: Record<NotificationEvent, string> = {
   PAYMENT_REMINDER: "Payment reminder",
   ORDER_DELAYED: "Order delayed",
   PICKUP_SCHEDULED: "Pickup scheduled",
+  PICKUP_COMPLETED: "Pickup completed",
   COMPLAINT_REGISTERED: "Complaint registered",
   COMPLAINT_RESOLVED: "Complaint resolved",
 };

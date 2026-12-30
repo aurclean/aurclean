@@ -127,13 +127,14 @@ server-side — the filter is a courtesy, not the control.
 The proxy (`src/proxy.ts`) checks only for the presence of a session, so it is a
 convenience redirect and never the boundary.
 
-## Messaging leaves the building only by email
+## Messaging
 
-There is no WhatsApp or SMS integration. Notifications are raised on the `IN_APP`
-channel — stored, listed in the notification centre, and read out or printed at the
-counter — so a deployment needs no messaging credentials to be complete. Email is the
-one channel that reaches outside and stays inert unless `EMAIL_API_KEY` and
-`EMAIL_FROM` are both set.
+Every notice is raised on the `IN_APP` channel, so a deployment needs no messaging
+credentials to be complete. Two channels reach outside: email, inert unless
+`EMAIL_API_KEY` and `EMAIL_FROM` are both set, and WhatsApp, inert for each firm until
+that firm links its own number. Business code only queues a row in `whatsapp_logs`; a
+separate always-on gateway sends it. See [WHATSAPP_GATEWAY.md](WHATSAPP_GATEWAY.md).
+There is no SMS integration.
 
 ## Charts
 

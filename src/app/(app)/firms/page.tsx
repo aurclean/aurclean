@@ -9,7 +9,7 @@ import { Button } from "@/components/ui/button";
 import { prisma } from "@/lib/prisma";
 import { PERMISSIONS } from "@/lib/rbac";
 import { requirePermission } from "@/lib/session";
-import { getAllFirmsWhatsAppStatus, type OpenWaSessionStatus } from "@/lib/services/whatsapp";
+import { getAllFirmsWhatsAppStatus, type WhatsAppSessionStatus } from "@/lib/services/whatsapp";
 import { CreateFirmDialog } from "@/app/(app)/firms/firm-dialogs";
 import { EnterFirmButton } from "@/app/(app)/firms/enter-firm-button";
 
@@ -21,7 +21,7 @@ interface FirmRow {
   name: string;
   city: string | null;
   status: string;
-  whatsapp: { status: OpenWaSessionStatus; phone: string | null };
+  whatsapp: { status: WhatsAppSessionStatus; phone: string | null };
   branches: number;
   users: number;
   createdAt: Date;
@@ -127,18 +127,20 @@ export default async function FirmsPage() {
   );
 }
 
-const WHATSAPP_LABELS: Partial<Record<OpenWaSessionStatus, { label: string; dot: string }>> = {
+const WHATSAPP_LABELS: Partial<Record<WhatsAppSessionStatus, { label: string; dot: string }>> = {
   ready: { label: "Connected", dot: "bg-emerald-500" },
   qr_ready: { label: "QR Required", dot: "bg-amber-500" },
   initializing: { label: "Connecting…", dot: "bg-sky-500" },
   authenticating: { label: "Authenticating…", dot: "bg-sky-500" },
   failed: { label: "Connection Failed", dot: "bg-rose-500" },
-  openwa_unavailable: { label: "Gateway Unreachable", dot: "bg-rose-500" },
+  reconnecting: { label: "Reconnecting…", dot: "bg-amber-500" },
+  action_required: { label: "Action Required", dot: "bg-amber-500" },
+  gateway_unavailable: { label: "Gateway Unreachable", dot: "bg-rose-500" },
   disconnected: { label: "Disconnected", dot: "bg-muted-foreground" },
   stopped: { label: "Disconnected", dot: "bg-muted-foreground" },
 };
 
-function WhatsAppCell({ status, phone }: { status: OpenWaSessionStatus; phone: string | null }) {
+function WhatsAppCell({ status, phone }: { status: WhatsAppSessionStatus; phone: string | null }) {
   const cfg = WHATSAPP_LABELS[status] ?? { label: "Not Connected", dot: "bg-muted-foreground" };
   return (
     <div className="text-sm">

@@ -10,8 +10,8 @@ export const metadata = { title: "Platform settings" };
 export default async function PlatformSettingsPage() {
   await requirePermission(PERMISSIONS.PLATFORM_VIEW);
   const rows: Array<[string, string]> = [
-    ["WhatsApp gateway", process.env.OPENWA_BASE_URL || process.env.OPENWA_API_URL || "http://localhost:8080 (default)"],
-    ["Gateway API key", process.env.OPENWA_API_KEY ? "configured" : "NOT configured"],
+    ["WhatsApp gateway", process.env.WHATSAPP_GATEWAY_URL || process.env.OPENWA_BASE_URL || "http://localhost:8080 (default)"],
+    ["Gateway API key", process.env.WHATSAPP_GATEWAY_API_KEY || process.env.OPENWA_API_KEY ? "configured" : "NOT configured"],
     ["Access code format", "12 characters (XXXX-XXXX-XXXX), stored as an HMAC hash"],
     ["Sign-in lockout", `${MAX_FAILED_ATTEMPTS} failed attempts per ${LOCKOUT_WINDOW_MS / 60000} minutes per client`],
     ["Session lifetime", "12 hours"],

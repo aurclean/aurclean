@@ -16,7 +16,8 @@
     "db:seed": "tsx --env-file=.env prisma/seed.ts",
     "db:sync-permissions": "tsx prisma/sync-permissions.ts",
     "db:studio": "prisma studio",
-    "whatsapp:server": "node scripts/openwa-server.mjs",
+    "whatsapp:install": "npm ci --prefix whatsapp-gateway",
+    "whatsapp:server": "npm start --prefix whatsapp-gateway",
     "postinstall": "prisma generate",
     "db:fix-legacy-times": "tsx scripts/fix-legacy-local-times.ts",
     "test:orders": "node --conditions react-server --import tsx --test --test-concurrency=1 tests/orders.e2e.test.ts",
@@ -24,7 +25,7 @@
     "test:documents": "node --conditions react-server --import tsx --test tests/documents.test.ts",
     "db:harden-access-codes": "node --conditions react-server --import tsx scripts/harden-access-codes.ts",
     "test:multifirm": "node --conditions react-server --import tsx --test --test-concurrency=1 tests/multifirm.e2e.test.ts",
-    "test:whatsapp": "node --conditions react-server --import tsx --test --test-concurrency=1 tests/whatsapp.routing.test.ts",
+    "test:whatsapp": "node --conditions react-server --import tsx --test --test-concurrency=1 tests/whatsapp.gateway.test.ts",
     "platform:create-admin": "node --conditions react-server --import tsx scripts/create-platform-admin.ts"
   },
   "prisma": {
@@ -52,7 +53,6 @@
     "@radix-ui/react-tabs": "^1.1.21",
     "@radix-ui/react-tooltip": "^1.2.16",
     "@types/pdfkit": "^0.17.6",
-    "@whiskeysockets/baileys": "^7.0.0-rc14",
     "bcryptjs": "^3.0.3",
     "class-variance-authority": "^0.7.1",
     "clsx": "^2.1.1",

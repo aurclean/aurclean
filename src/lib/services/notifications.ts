@@ -5,6 +5,7 @@ import {
   DEFAULT_NOTIFICATION_BODIES as DEFAULT_BODIES,
   NOTIFICATION_EVENT_LABELS,
 } from "@/lib/notification-templates";
+import { queueEventMessage } from "@/lib/services/whatsapp-notifications";
 import type {
   NotificationChannel,
   NotificationEvent,
@@ -18,6 +19,8 @@ export interface NotifyInput {
   recipientPhone?: string | null;
   recipientEmail?: string | null;
   variables: Record<string, string | number | null | undefined>;
+  /** Extra facts for the customer's WhatsApp message; see queueEventMessage. */
+  whatsapp?: { reference?: string; amount?: number; scheduledAt?: Date };
   /** Restrict to specific channels; defaults to every active template. */
   channels?: NotificationChannel[];
 }
@@ -37,6 +40,13 @@ function recipientFor(
  * Order → Notification → Channel → Status → Timestamp.
  */
 export async function notify(input: NotifyInput): Promise<void> {
+  if (input.orderId) {
+    // Separate from the in-app notice: neither one failing affects the other.
+    await queueEventMessage({ event: input.event, orderId: input.orderId, ...input.whatsapp }).catch((error) =>
+      console.error("[notifications] WhatsApp message not queued", error),
+    );
+  }
+
   try {
     const templates = await prisma.notificationTemplate.findMany({
       where: {

@@ -77,12 +77,13 @@ export function OrderDeliveryChallanSection({
         documentId: challanId,
       });
       if (res.success) {
-        toast.success(`Delivery Challan sent to ${customerPhone} via WhatsApp!`);
+        if (res.status === "QUEUED" || res.status === "SENDING") toast.info(`Delivery Challan is queued and will be sent to ${customerPhone} shortly.`);
+        else toast.success(`Delivery Challan sent to ${customerPhone} via WhatsApp!`);
       } else {
         const fallbackUrl = `https://wa.me/${formatWhatsAppPhone(customerPhone)}?text=${encodeURIComponent(`Hello ${customerName},\n\nPlease find your Delivery Challan attached.\nOrder #${_orderNumber}\n\nThank you.`)}`;
 
-        toast.error("OpenWA Gateway Endpoint Unavailable", {
-          description: "Click below to send via WhatsApp Web / App directly",
+        toast.error("Not sent on WhatsApp", {
+          description: res.error?.split(" [FALLBACK_URL:")[0],
           action: {
             label: "Open WhatsApp Web ↗",
             onClick: () => window.open(fallbackUrl, "_blank"),

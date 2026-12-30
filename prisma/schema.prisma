@@ -236,7 +236,6 @@ enum ChallanStatus {
   CANCELLED
 }
 
-
 enum InventoryCategory {
   DETERGENT
   BLEACH
@@ -361,6 +360,7 @@ enum NotificationEvent {
   PAYMENT_REMINDER
   ORDER_DELAYED
   PICKUP_SCHEDULED
+  PICKUP_COMPLETED
   COMPLAINT_REGISTERED
   COMPLAINT_RESOLVED
 }
@@ -539,9 +539,9 @@ model Branch {
   cashTransactions      CashTransaction[]
   reconciliations       Reconciliation[]
 
+  @@unique([firmId, code])
   @@index([parentId])
   @@index([isActive])
-  @@unique([firmId, code])
   @@index([firmId])
   @@map("branches")
 }
@@ -890,8 +890,8 @@ model Service {
   garments   Garment[]
   rateCards  B2BRateCard[]
 
-  @@index([isActive])
   @@unique([firmId, code])
+  @@index([isActive])
   @@index([firmId])
   @@map("services")
 }
@@ -919,9 +919,9 @@ model GarmentType {
   garments   Garment[]
   rateCards  B2BRateCard[]
 
+  @@unique([firmId, code])
   @@index([isActive])
   @@index([trackingCategory])
-  @@unique([firmId, code])
   @@index([firmId])
   @@map("garment_types")
 }
@@ -1144,6 +1144,7 @@ model Garment {
   scans           GarmentScan[]
   exceptions      GarmentException[]
   challanItems    DeliveryChallanItem[]
+  qcRecords     QCRecord[]
 
   @@index([orderId])
   @@index([branchId, status])
@@ -1152,7 +1153,6 @@ model Garment {
   @@index([branchId, trackingCategory, status])
   @@index([firmId])
   @@map("garments")
-  qcRecords QCRecord[]
 }
 
 /// Immutable ledger — rows are only ever inserted, never updated or deleted.
@@ -1615,7 +1615,6 @@ model DeliveryChallanHistory {
   @@map("delivery_challan_history")
 }
 
-
 // ============================================================================
 // INVENTORY
 // ============================================================================
@@ -1642,9 +1641,9 @@ model InventoryItem {
   grnItems     GoodsReceiptItem[]
   returnItems  PurchaseReturnItem[]
 
+  @@unique([firmId, sku])
   @@index([category])
   @@index([isActive])
-  @@unique([firmId, sku])
   @@index([firmId])
   @@map("inventory_items")
 }
@@ -1718,8 +1717,8 @@ model Supplier {
   payments         SupplierPayment[]
   returns          PurchaseReturn[]
 
-  @@index([isActive])
   @@unique([firmId, code])
+  @@index([isActive])
   @@index([firmId])
   @@map("suppliers")
 }
@@ -2626,6 +2625,9 @@ enum WhatsAppMessageType {
   DELIVERY_RECEIPT
   DELIVERY_CHALLAN
   CUSTOM
+  PICKUP_SCHEDULED
+  PICKUP_COMPLETED
+  OUT_FOR_DELIVERY
 }
 
 model WhatsAppLog {
@@ -2652,6 +2654,20 @@ model WhatsAppLog {
   sentAt        DateTime              @default(now())
   updatedAt     DateTime              @updatedAt
 
+  // Outbox. The ERP inserts QUEUED rows; the gateway claims and sends them.
+  /// One message per firm and key: the database itself refuses a duplicate.
+  dedupeKey     String?
+  attempts      Int              @default(0)
+  nextAttemptAt DateTime         @default(now())
+  /// Not sent after this moment ("order ready" is useless two days later).
+  expiresAt     DateTime?
+  lockedAt      DateTime?
+  deliveredAt   DateTime?
+  readAt        DateTime?
+  payload       WhatsAppPayload?
+
+  @@unique([firmId, dedupeKey])
+  @@index([sessionId, status, nextAttemptAt])
   @@index([firmId, sentAt])
   @@index([customerId])
   @@index([orderId])
@@ -2659,6 +2675,43 @@ model WhatsAppLog {
   @@index([externalId])
   @@index([sentAt])
   @@map("whatsapp_logs")
+}
+
+/// The file attached to a queued message. Deleted once the message is sent.
+model WhatsAppPayload {
+  logId    String      @id
+  log      WhatsAppLog @relation(fields: [logId], references: [id], onDelete: Cascade)
+  fileName String
+  mimeType String      @default("application/pdf")
+  data     Bytes
+
+  @@map("whatsapp_payloads")
+}
+
+/// WhatsApp login material, one row per Baileys key. AES-256-GCM ciphertext:
+/// only the gateway holds the key, the ERP cannot read these.
+model WhatsAppCredential {
+  sessionName String
+  session     WhatsAppSession @relation(fields: [sessionName], references: [sessionName], onDelete: Cascade, onUpdate: Restrict)
+  name        String
+  data        Bytes
+  updatedAt   DateTime        @default(now())
+
+  @@id([sessionName, name])
+  @@map("whatsapp_credentials")
+}
+
+/// Connection history for diagnostics. Never holds QR codes, keys or messages.
+model WhatsAppSessionEvent {
+  id          String          @id @default(cuid())
+  sessionName String
+  session     WhatsAppSession @relation(fields: [sessionName], references: [sessionName], onDelete: Cascade, onUpdate: Restrict)
+  type        String
+  detail      String?
+  createdAt   DateTime        @default(now())
+
+  @@index([sessionName, createdAt])
+  @@map("whatsapp_session_events")
 }
 
 model WhatsAppTemplate {
@@ -2670,9 +2723,9 @@ model WhatsAppTemplate {
   body      String              @db.Text
   isActive  Boolean             @default(true)
   updatedAt DateTime            @updatedAt
+
   @@unique([firmId, code])
   @@index([firmId])
-
   @@map("whatsapp_templates")
 }
 
@@ -2680,9 +2733,9 @@ model WhatsAppSession {
   firmId String
   firm   Firm   @relation(fields: [firmId], references: [id], onDelete: Restrict)
   id              String    @id @default(cuid())
-  provider        String    @default("openwa")
-  // Gateway session identifier. Globally unique and derived from the firm
-  // (wa_<firmId>) so no two firms can ever address the same gateway session.
+  provider             String                 @default("baileys")
+  // Gateway session identifier: firm_<firmId>. The firm id never changes, so
+  // neither does this, and no two firms can ever address the same session.
   sessionName     String
   displayName     String?
   isConnected     Boolean   @default(false)
@@ -2694,6 +2747,16 @@ model WhatsAppSession {
   lastError       String?
   reconnectAttempts Int     @default(0)
   health          Json?
+  /// A phone is paired and its login is stored.
+  linked               Boolean                @default(false)
+  /// RUNNING sessions are restored when the gateway starts.
+  desiredState         String                 @default("STOPPED")
+  lastDisconnectReason String?
+  /// The gateway process allowed to run this session right now.
+  leaseOwner           String?
+  leaseUntil           DateTime?
+  credentials          WhatsAppCredential[]
+  events               WhatsAppSessionEvent[]
   createdAt       DateTime  @default(now())
   updatedAt       DateTime  @updatedAt
 
@@ -2702,8 +2765,6 @@ model WhatsAppSession {
   @@index([firmId])
   @@map("whatsapp_sessions")
 }
-
-
 
 // ============================================================================
 // ACCESS CONTROL, QC AND CUSTOMER PORTAL

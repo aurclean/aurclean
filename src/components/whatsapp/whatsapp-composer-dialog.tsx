@@ -126,7 +126,8 @@ export function WhatsAppComposerDialog({
       });
 
       if (res.ok) {
-        toast.success(`WhatsApp message dispatched to ${customerName} (${phone})`);
+        if (res.data?.status === "QUEUED" || res.data?.status === "SENDING") toast.info(`Message to ${customerName} is queued and will be sent shortly.`);
+        else toast.success(`WhatsApp message sent to ${customerName} (${phone})`);
         onOpenChange(false);
       } else {
         const errorMsg = res.error ? res.error.split(" [FALLBACK_URL:")[0] : "Gateway dispatch unavailable";

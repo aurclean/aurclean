@@ -30,10 +30,10 @@ Legacy values were renamed in place by migration `20261109000000_five_role_model
 4. `npm run db:harden-access-codes`
 5. `npx tsx prisma/sync-permissions.ts` (permissions are read from the database)
 6. First platform admin on a fresh install: `npm run platform:create-admin -- "Name" email`
-7. WhatsApp gateway: `OPENWA_API_KEY=… OPENWA_WEBHOOK_URL=https://<app>/api/whatsapp/webhook npm run whatsapp:server`. Each firm links its own number from **WhatsApp Settings**. Session ids are `whatsapp_<firm code>` (sessions created earlier keep their stored `wa_<firmId>` name so their paired login survives).
+7. WhatsApp gateway: see [WHATSAPP_GATEWAY.md](WHATSAPP_GATEWAY.md). Each firm links its own number from **WhatsApp Settings**; the session id is `firm_<firm id>`.
 
 ## Tests
 
 * `npm run test:documents` – invoice / challan PDFs (real DB)
-* `npm run test:whatsapp` – per-firm WhatsApp routing (real gateway process + protocol stub)
+* `npm run test:whatsapp` – multi-firm WhatsApp gateway (real gateway processes, simulated WhatsApp; server must be running)
 * `npm run test:multifirm` – end-to-end through the production server in a phone-sized browser (server must be running; `BASE_URL`)

@@ -32,7 +32,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { formatDateTime } from "@/lib/dates";
-import type { OpenWaSessionStatus, WhatsAppStatusResponse } from "@/lib/services/whatsapp";
+import type { WhatsAppSessionStatus, WhatsAppStatusResponse } from "@/lib/services/whatsapp";
 import type { WhatsAppMessageType } from "@/generated/prisma/client";
 
 import {
@@ -57,7 +57,7 @@ interface Props {
 }
 
 const STATUS_CONFIG: Record<
-  OpenWaSessionStatus,
+  WhatsAppSessionStatus,
   { label: string; badgeTone: "success" | "danger" | "warning" | "info" | "neutral"; icon: any; desc: string }
 > = {
   ready: {
@@ -82,13 +82,13 @@ const STATUS_CONFIG: Record<
     label: "Initializing...",
     badgeTone: "info",
     icon: Loader2,
-    desc: "Starting OpenWA session...",
+    desc: "Starting session...",
   },
   action_required: {
     label: "Action Required",
     badgeTone: "warning",
     icon: AlertTriangle,
-    desc: "Manual action required on OpenWA session.",
+    desc: "WhatsApp needs your attention. See the error below, then press Reconnect.",
   },
   not_configured: {
     label: "Not Connected",
@@ -102,6 +102,12 @@ const STATUS_CONFIG: Record<
     icon: WifiOff,
     desc: "This firm's WhatsApp session is not running. Reconnect to resume.",
   },
+  reconnecting: {
+    label: "Reconnecting...",
+    badgeTone: "warning",
+    icon: Loader2,
+    desc: "The connection dropped and is being reopened automatically. No new QR scan is needed.",
+  },
   disconnected: {
     label: "Disconnected",
     badgeTone: "neutral",
@@ -112,13 +118,13 @@ const STATUS_CONFIG: Record<
     label: "Session Failed",
     badgeTone: "danger",
     icon: XCircle,
-    desc: "OpenWA session connection failed.",
+    desc: "WhatsApp session connection failed.",
   },
-  openwa_unavailable: {
-    label: "OpenWA Unavailable",
+  gateway_unavailable: {
+    label: "Gateway Unavailable",
     badgeTone: "danger",
     icon: AlertCircle,
-    desc: "Unable to connect to OpenWA service.",
+    desc: "Unable to connect to the WhatsApp gateway.",
   },
   erp_unavailable: {
     label: "ERP Database Error",
@@ -134,14 +140,14 @@ export function WhatsAppSettingsView({ firmName, initialStatusData, templates: i
   const [editingTemplate, setEditingTemplate] = useState<{ code: WhatsAppMessageType; name: string; body: string } | null>(null);
   const [testPhone, setTestPhone] = useState("");
   const [isPolling, setIsPolling] = useState(false);
-  const [testConnResult, setTestConnResult] = useState<{ erp: boolean; openWa: boolean; session: string } | null>(null);
+  const [testConnResult, setTestConnResult] = useState<{ erp: boolean; gateway: boolean; session: string } | null>(null);
   const [pending, startTransition] = useTransition();
 
   const cfg = STATUS_CONFIG[statusData.status] || STATUS_CONFIG.disconnected;
 
   // Real-time status polling for non-terminal states (2.5 second interval)
   useEffect(() => {
-    const activeStates: OpenWaSessionStatus[] = ["initializing", "qr_ready", "authenticating"];
+    const activeStates: WhatsAppSessionStatus[] = ["initializing", "qr_ready", "authenticating", "reconnecting"];
     const shouldPoll = activeStates.includes(statusData.status);
     setIsPolling(shouldPoll);
 
@@ -149,7 +155,7 @@ export function WhatsAppSettingsView({ firmName, initialStatusData, templates: i
 
     const interval = setInterval(async () => {
       try {
-        const res = await fetch("/api/whatsapp/status?refresh=true");
+        const res = await fetch("/api/whatsapp/status");
         if (res.ok) {
           const json: WhatsAppStatusResponse = await res.json();
           if (json && json.success) {
@@ -172,10 +178,10 @@ export function WhatsAppSettingsView({ firmName, initialStatusData, templates: i
       const res = await connectWhatsAppAction();
       if (res.ok && res.data) {
         setStatusData(res.data);
-        if (!res.data.openWaOk) {
-          toast.error(res.data.error || "Unable to reach OpenWA service.");
+        if (!res.data.gatewayOk) {
+          toast.error(res.data.error || "The WhatsApp gateway is not reachable.");
         } else {
-          toast.success("OpenWA session connection started!");
+          toast.success("Connecting to WhatsApp…");
         }
       } else {
         toast.error(res.error || "Failed to connect WhatsApp session");
@@ -222,22 +228,22 @@ export function WhatsAppSettingsView({ firmName, initialStatusData, templates: i
   const handleTestConnection = () => {
     startTransition(async () => {
       try {
-        const res = await fetch("/api/whatsapp/status?refresh=true");
+        const res = await fetch("/api/whatsapp/status");
         if (res.ok) {
           const json: WhatsAppStatusResponse = await res.json();
           setStatusData(json);
           setTestConnResult({
             erp: json.erpOk,
-            openWa: json.openWaOk,
+            gateway: json.gatewayOk,
             session: json.status,
           });
 
-          if (json.erpOk && json.openWaOk && json.connected) {
+          if (json.erpOk && json.gatewayOk && json.connected) {
             toast.success("All systems connected! Ready for WhatsApp messaging.");
-          } else if (json.erpOk && json.openWaOk) {
-            toast.info(`ERP & OpenWA connected. Session status: ${json.status}`);
-          } else if (!json.openWaOk) {
-            toast.error("OpenWA service is disconnected or unreachable.");
+          } else if (json.erpOk && json.gatewayOk) {
+            toast.info(`ERP & gateway connected. Session status: ${json.status}`);
+          } else if (!json.gatewayOk) {
+            toast.error("The WhatsApp gateway is unreachable.");
           } else {
             toast.error("ERP database failure.");
           }
@@ -275,9 +281,10 @@ export function WhatsAppSettingsView({ firmName, initialStatusData, templates: i
       const res = await sendTestMessageAction(testPhone);
 
       if (res.ok && res.data?.success) {
-        toast.success(`Test WhatsApp message sent to ${testPhone}! (ID: ${res.data.messageId})`);
+        if (res.data.status === "QUEUED" || res.data.status === "SENDING") toast.info("Test message queued. It has not been sent yet.");
+        else toast.success(`Test WhatsApp message sent to ${testPhone}! (ID: ${res.data.messageId})`);
       } else {
-        toast.error(res.error || "Message delivery failed via OpenWA.");
+        toast.error(res.error || "Message delivery failed via WhatsApp.");
       }
     });
   };
@@ -286,7 +293,7 @@ export function WhatsAppSettingsView({ firmName, initialStatusData, templates: i
     <div className="space-y-6">
       <PageHeader
         title="WhatsApp Gateway Settings"
-        description="Manage real OpenWA session connection, health diagnostics, and automated ERP message templates."
+        description="Manage this firm's WhatsApp connection, health diagnostics, and automated ERP message templates."
       />
       <div className="rounded-lg border bg-muted/30 px-4 py-2.5">
         <p className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">Current firm</p>
@@ -300,7 +307,7 @@ export function WhatsAppSettingsView({ firmName, initialStatusData, templates: i
           <div>
             <CardTitle className="text-sm font-bold flex items-center gap-2">
               <Globe className="size-4 text-emerald-600 dark:text-emerald-400" />
-              AURCLEAN WhatsApp Real-Time Integration
+              WhatsApp Real-Time Integration
             </CardTitle>
 
           </div>
@@ -331,8 +338,8 @@ export function WhatsAppSettingsView({ firmName, initialStatusData, templates: i
               <p className="text-[11px] font-semibold text-muted-foreground uppercase tracking-wider flex items-center justify-between">
                 Provider
               </p>
-              <p className="text-base font-bold">OpenWA</p>
-              <p className="text-[11px] text-muted-foreground font-mono truncate">{statusData.openWaUrl}</p>
+              <p className="text-base font-bold">{statusData.providerLabel}</p>
+              <p className="text-[11px] text-muted-foreground">QR-linked WhatsApp account</p>
             </div>
 
             <div className="p-3 rounded-xl border bg-card space-y-1">
@@ -349,14 +356,14 @@ export function WhatsAppSettingsView({ firmName, initialStatusData, templates: i
 
             <div className="p-3 rounded-xl border bg-card space-y-1">
               <p className="text-[11px] font-semibold text-muted-foreground uppercase tracking-wider flex items-center justify-between">
-                OpenWA API
+                WhatsApp Gateway
                 <Globe className="size-3.5 text-muted-foreground" />
               </p>
               <div className="flex items-center gap-2 pt-0.5">
-                <span className={`size-2.5 rounded-full ${statusData.openWaOk ? "bg-emerald-500" : "bg-rose-500"}`} />
-                <span className="text-sm font-bold">{statusData.openWaOk ? "Connected" : "Disconnected"}</span>
+                <span className={`size-2.5 rounded-full ${statusData.gatewayOk ? "bg-emerald-500" : "bg-rose-500"}`} />
+                <span className="text-sm font-bold">{statusData.gatewayOk ? "Connected" : "Disconnected"}</span>
               </div>
-              <p className="text-[11px] text-muted-foreground">REST API Server</p>
+              <p className="text-[11px] text-muted-foreground">Persistent session server</p>
             </div>
 
             <div className="p-3 rounded-xl border bg-card space-y-1">
@@ -414,7 +421,7 @@ export function WhatsAppSettingsView({ firmName, initialStatusData, templates: i
                 ERP Backend: <span className={testConnResult.erp ? "text-emerald-600 font-bold" : "text-rose-500 font-bold"}>{testConnResult.erp ? "Connected" : "Disconnected"}</span>
               </div>
               <div className="p-2 border rounded bg-card">
-                OpenWA REST API: <span className={testConnResult.openWa ? "text-emerald-600 font-bold" : "text-rose-500 font-bold"}>{testConnResult.openWa ? "Connected" : "Disconnected"}</span>
+                WhatsApp Gateway: <span className={testConnResult.gateway ? "text-emerald-600 font-bold" : "text-rose-500 font-bold"}>{testConnResult.gateway ? "Connected" : "Disconnected"}</span>
               </div>
               <div className="p-2 border rounded bg-card">
                 Session State: <span className="font-bold text-primary">{testConnResult.session}</span>
@@ -425,14 +432,14 @@ export function WhatsAppSettingsView({ firmName, initialStatusData, templates: i
       )}
 
       {/* Real Error Banners */}
-      {statusData.status === "openwa_unavailable" && (
+      {statusData.status === "gateway_unavailable" && (
         <div className="flex items-start gap-3 p-4 rounded-xl border border-rose-500/30 bg-rose-500/10 text-rose-950 dark:text-rose-100">
           <AlertCircle className="size-5 shrink-0 text-rose-600 dark:text-rose-400 mt-0.5" />
           <div className="space-y-1 text-xs">
-            <h4 className="font-bold text-sm">Unable to Connect to WhatsApp Service (OpenWA Offline)</h4>
+            <h4 className="font-bold text-sm">Unable to Connect to WhatsApp Service (Gateway Offline)</h4>
             <p className="leading-relaxed">
-              OpenWA API at <code className="font-mono px-1 py-0.5 bg-rose-950/20 rounded">{statusData.openWaUrl}</code> is unreachable.
-              Ensure the OpenWA process or container is running and that your API key is correctly configured.
+              The WhatsApp gateway is not reachable. Messages stay queued and are sent when it is back.
+              Ask your administrator to check that the gateway is running.
             </p>
             {statusData.error && (
               <p className="font-mono text-[11px] text-rose-700 dark:text-rose-300 pt-1">
@@ -473,7 +480,7 @@ export function WhatsAppSettingsView({ firmName, initialStatusData, templates: i
             <CardHeader className="flex flex-row items-center justify-between">
               <div>
                 <CardTitle className="text-base font-semibold">
-                  OpenWA Gateway Session Control
+                  WhatsApp Session Control
                 </CardTitle>
                 <p className="text-xs text-muted-foreground mt-0.5">
                   Start, monitor, or terminate your real WhatsApp Web session.
@@ -525,7 +532,7 @@ export function WhatsAppSettingsView({ firmName, initialStatusData, templates: i
                     disabled={pending}
                     variant="outline"
                     className="gap-2 text-xs"
-                    title="Force restart session on OpenWA"
+                    title="Reopen the connection. The linked phone stays linked."
                   >
                     <RefreshCw className={`size-3.5 ${pending ? "animate-spin" : ""}`} /> Reconnect
                   </Button>
@@ -555,14 +562,14 @@ export function WhatsAppSettingsView({ firmName, initialStatusData, templates: i
                     <div className="p-6 border rounded-xl bg-amber-500/10 text-amber-900 dark:text-amber-200 text-center space-y-1">
                       <p className="font-bold text-xs">Unable to generate WhatsApp QR code</p>
                       <p className="text-[11px] text-muted-foreground">
-                        {statusData.error || "Waiting for OpenWA API to issue QR code payload..."}
+                        {statusData.error || "Waiting for WhatsApp to issue a QR code..."}
                       </p>
                     </div>
                   )}
 
                   <p className="text-[11px] text-muted-foreground flex items-center gap-1.5">
                     <Loader2 className="size-3 animate-spin text-emerald-500" />
-                    Polling OpenWA session status every 2.5 seconds...
+                    Checking session status every 2.5 seconds...
                   </p>
                 </div>
               )}
@@ -625,7 +632,7 @@ export function WhatsAppSettingsView({ firmName, initialStatusData, templates: i
             <CardHeader>
               <CardTitle className="text-base font-semibold">Send Test WhatsApp Message</CardTitle>
               <p className="text-xs text-muted-foreground">
-                Dispatch a real test message through OpenWA API.
+                Dispatch a real test message through this firm's WhatsApp.
               </p>
             </CardHeader>
             <CardContent className="space-y-4">

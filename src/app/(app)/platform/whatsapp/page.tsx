@@ -1,6 +1,5 @@
 import { PageHeader } from "@/components/shared/page-header";
 import { Card, CardContent } from "@/components/ui/card";
-import { prisma } from "@/lib/prisma";
 import { PERMISSIONS } from "@/lib/rbac";
 import { requirePermission } from "@/lib/session";
 import { getAllFirmsWhatsAppStatus } from "@/lib/services/whatsapp";
@@ -17,11 +16,7 @@ export const dynamic = "force-dynamic";
  */
 export default async function PlatformWhatsAppPage() {
   await requirePermission(PERMISSIONS.PLATFORM_VIEW);
-  const [live, sessions] = await Promise.all([
-    getAllFirmsWhatsAppStatus(),
-    prisma.whatsAppSession.findMany({ select: { firmId: true, sessionName: true, lastConnectedAt: true, lastError: true } }),
-  ]);
-  const meta = new Map(sessions.map((s) => [s.firmId, s]));
+  const live = await getAllFirmsWhatsAppStatus();
 
   return (
     <div className="space-y-5">
@@ -30,20 +25,19 @@ export default async function PlatformWhatsAppPage() {
         <CardContent className="divide-y p-0">
           {live.map(({ firm, whatsapp }) => {
             const label = waLabel(whatsapp.status);
-            const m = meta.get(firm.id);
             return (
               <div key={firm.id} className="flex flex-wrap items-center justify-between gap-3 p-4 text-sm">
                 <div>
                   <p className="font-medium">{firm.name}</p>
-                  <p className="font-mono text-xs text-muted-foreground">{m?.sessionName ?? "no session yet"}</p>
+                  <p className="font-mono text-xs text-muted-foreground">{whatsapp.sessionId}</p>
                 </div>
                 <div className="text-right">
                   <p className="inline-flex items-center gap-1.5"><span className={`size-2 rounded-full ${label.dot}`} />{label.label}</p>
                   <p className="text-xs text-muted-foreground">
                     {whatsapp.connected ? (whatsapp.phoneNumber ?? "number unavailable") : "—"}
-                    {m?.lastConnectedAt ? ` · last connected ${formatDateTime(m.lastConnectedAt)}` : ""}
+                    {whatsapp.lastConnectedAt ? ` · last connected ${formatDateTime(whatsapp.lastConnectedAt)}` : ""}
                   </p>
-                  {whatsapp.error || m?.lastError ? <p className="text-xs text-destructive">{whatsapp.error ?? m?.lastError}</p> : null}
+                  {whatsapp.error ? <p className="text-xs text-destructive">{whatsapp.error}</p> : null}
                 </div>
               </div>
             );

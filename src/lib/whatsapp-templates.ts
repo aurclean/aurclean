@@ -1,9 +1,9 @@
 import { formatCurrency } from "@/lib/money";
-import { formatDate } from "@/lib/dates";
+import { formatDate, formatDateTime } from "@/lib/dates";
 
 /**
  * Normalizes a phone number (however it was entered — with spaces, a leading
- * +, a leading 0, etc.) into the bare digit string OpenWA expects for a JID.
+ * +, a leading 0, etc.) into the bare digit string WhatsApp expects for a JID.
  * The one canonical implementation; see interpolateWhatsAppTemplate above for
  * why this lives in a server-only-free module.
  */
@@ -45,6 +45,7 @@ export function interpolateWhatsAppTemplate(
     paid?: number;
     balance?: number;
     deliveryDate?: string | Date;
+    scheduledAt?: string | Date;
     businessName?: string;
     messageText?: string;
   },
@@ -61,6 +62,7 @@ export function interpolateWhatsAppTemplate(
       /\{\{deliveryDate\}\}/g,
       variables.deliveryDate ? formatDate(variables.deliveryDate) : "Scheduled Date",
     )
+    .replace(/\{\{scheduledAt\}\}/g, variables.scheduledAt ? formatDateTime(variables.scheduledAt) : "the agreed time")
     .replace(/\{\{businessName\}\}/g, variables.businessName || "AURCLEAN")
     .replace(/\{\{messageText\}\}/g, variables.messageText || "");
 }

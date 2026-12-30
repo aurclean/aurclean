@@ -1,41 +1,21 @@
 import { NextResponse } from "next/server";
-import { requireFirmId, requirePermission } from "@/lib/session";
-import { PERMISSIONS } from "@/lib/rbac";
+
+import { isPlatformRole, PERMISSIONS } from "@/lib/rbac";
+import { AuthenticationError, AuthorizationError, requireFirmId, requirePermission } from "@/lib/session";
 import { getWhatsAppStatus } from "@/lib/services/whatsapp";
 
 export const dynamic = "force-dynamic";
 
-/**
- * Real Connection Status API Endpoint: GET /api/whatsapp/status
- * Queries live ground-truth state directly from OpenWA and returns normalized session status.
- */
-export async function GET(req: Request) {
+/** Live connection status of the signed-in user's own firm. Polled by the settings page. */
+export async function GET() {
   try {
     const user = await requirePermission(PERMISSIONS.WHATSAPP_MANAGE);
-    const { searchParams } = new URL(req.url);
-    const forceRefresh = searchParams.get("refresh") === "true";
-
-    const statusData = await getWhatsAppStatus(requireFirmId(user), { forceRefresh });
-    return NextResponse.json(statusData);
+    const status = await getWhatsAppStatus(requireFirmId(user));
+    // Whoever scans the QR code controls the account: only the firm's own staff see it.
+    return NextResponse.json(isPlatformRole(user.role) ? { ...status, qrCode: null } : status);
   } catch (error) {
-    const message = error instanceof Error ? error.message : "Failed to query WhatsApp status";
-    const isAuth = message.includes("Unauthorized") || message.includes("Forbidden") || message.includes("Permission");
-
-    return NextResponse.json(
-      {
-        success: false,
-        provider: "openwa",
-        connected: false,
-        status: isAuth ? "action_required" : "erp_unavailable",
-        phoneNumber: null,
-        sessionId: null,
-        qrCode: null,
-        erpOk: !isAuth,
-        openWaOk: false,
-        error: message,
-        lastCheckedAt: new Date().toISOString(),
-      },
-      { status: isAuth ? 401 : 500 },
-    );
+    const denied = error instanceof AuthenticationError || error instanceof AuthorizationError;
+    if (!denied) console.error("[whatsapp] status", error);
+    return NextResponse.json({ success: false, error: denied ? error.message : "WhatsApp status could not be read" }, { status: denied ? 401 : 500 });
   }
 }

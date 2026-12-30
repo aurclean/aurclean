@@ -73,7 +73,7 @@ export async function requestCustomerOtp(params: { firmCode: string; phone: stri
       messageType: "CUSTOM",
       messageText: `${code} is your ${firm.name} sign-in code. It expires in 10 minutes. Do not share it.`,
       customerId: customer.id,
-    });
+    }, { ttlMs: OTP_TTL_MS });
     return { sent: true, message: OTP_REQUEST_RESPONSE };
   } catch {
     await prisma.customerOtp.delete({ where: { id: otp.id } }).catch(() => {});

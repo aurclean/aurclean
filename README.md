@@ -61,7 +61,7 @@ delivery actually need them.
 | Charts | Recharts, on a CVD-validated categorical palette |
 | Files | S3-compatible object storage (AWS S3 / Cloudflare R2 / Supabase) |
 | Payments | Provider-abstracted — manual counter and Razorpay included |
-| Messaging | In-app notices, plus optional transactional email — no WhatsApp or SMS gateway |
+| Messaging | In-app notices, WhatsApp through a self-hosted per-firm gateway ([docs](docs/WHATSAPP_GATEWAY.md)), optional email — no SMS |
 
 Server Components do the data work; Client Components appear only where there is
 real interactivity (scanners, forms, charts, dialogs).
@@ -303,10 +303,11 @@ ever sees the public key and an order id. `buildUpiIntentUri` generates a dynami
 QR for the exact amount.
 
 **Notifications** (`src/lib/providers/notifications.ts`)
-The application does not integrate WhatsApp or SMS. Customer notices are raised
-on the in-app channel — stored, listed in the notification centre, and read out
+Customer notices also go out on the firm's own WhatsApp number once it has linked
+one; see [docs/WHATSAPP_GATEWAY.md](docs/WHATSAPP_GATEWAY.md). There is no SMS. Every
+notice is raised on the in-app channel — stored, listed in the notification centre, and read out
 or printed at the counter — so a deployment needs no messaging credentials at
-all. Transactional email is the one channel that reaches outside and stays
+all. Transactional email stays
 inert unless `EMAIL_API_KEY` and `EMAIL_FROM` are both set. Templates are
 database-backed with `{{placeholder}}` substitution and a built-in fallback.
 Delivery failures never roll back the business operation that triggered them;
