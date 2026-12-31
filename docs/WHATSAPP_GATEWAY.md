@@ -79,9 +79,9 @@ link, unlink or send test messages. The QR code exists only in the gateway's mem
   5 connections plus up to 2 per linked firm.
 * **Outbound HTTPS/WebSocket** to `web.whatsapp.com` and `*.whatsapp.net`. Inbound:
   only the ERP should reach the port. Put TLS in front if they are on different hosts.
-* **Memory**: about 60 MB idle, and 15–30 MB more per started session in our
-  measurement. That measurement had no live WhatsApp traffic: plan 100 MB per firm
-  and watch it. Each firm's thread is capped at 256 MB of heap.
+* **Memory**: about 60 MB idle, and about 250 MB with three firms connected to
+  WhatsApp and waiting for a scan. Linked numbers with traffic were not measured:
+  plan 100 MB per firm and watch it. Each firm's thread is capped at 256 MB of heap.
 * **No disk** is needed.
 
 | Variable | ERP | Gateway |
@@ -167,4 +167,9 @@ Last run (30 December 2026, Node 22, PostgreSQL 16): **14 of 14 passed**, in abo
 | Access | Platform admin gets no QR code and cannot operate an account; a firm id sent by the browser is ignored |
 | Import of an existing login | Preview, verified import, connects without a QR code, originals byte-identical |
 
-**Not verified:** linking a real phone, and delivery through the real WhatsApp service.
+**Against the real WhatsApp service** (31 December 2026, not part of the automated
+suite): three firms started together each received their own genuine linking code
+from WhatsApp within 2 seconds, and logging one out left the other two waiting for
+their scan.
+
+**Not verified:** linking a real phone, and delivery to a real phone.
